@@ -1,0 +1,474 @@
+{
+  "thresholds": {
+    "psi_warning_threshold": 0.1,
+    "psi_critical_threshold": 0.2,
+    "ks_alpha": 0.01,
+    "chi2_alpha": 0.01,
+    "prediction_psi_critical": 0.2,
+    "retraining_trigger_min_critical_features": 2
+  },
+  "regimes": [
+    {
+      "window_name": "Regime 1: Nominal Holdout",
+      "rows": 1057,
+      "overall_status": "NOMINAL",
+      "retraining_triggered": false,
+      "critical_feature_count": 0,
+      "critical_features": [],
+      "warning_features": [],
+      "prediction_drift": {
+        "psi": 0.0112,
+        "mean_prob": 0.3968,
+        "positive_rate_at_threshold": 0.3614,
+        "status": "NOMINAL"
+      },
+      "numeric_drift": {
+        "SeniorCitizen": {
+          "psi": 0.0006,
+          "ks_stat": 0.0087,
+          "ks_pvalue": 0.9999998043084571,
+          "ks_significant": false,
+          "status": "NOMINAL"
+        },
+        "tenure": {
+          "psi": 0.0058,
+          "ks_stat": 0.0229,
+          "ks_pvalue": 0.7391599755477914,
+          "ks_significant": false,
+          "status": "NOMINAL"
+        },
+        "MonthlyCharges": {
+          "psi": 0.016,
+          "ks_stat": 0.0409,
+          "ks_pvalue": 0.10553029580728657,
+          "ks_significant": false,
+          "status": "NOMINAL"
+        },
+        "TotalCharges": {
+          "psi": 0.0171,
+          "ks_stat": 0.025,
+          "ks_pvalue": 0.637921946279519,
+          "ks_significant": false,
+          "status": "NOMINAL"
+        },
+        "avg_monthly_charge": {
+          "psi": 0.0201,
+          "ks_stat": 0.0499,
+          "ks_pvalue": 0.025256886969478663,
+          "ks_significant": false,
+          "status": "NOMINAL"
+        },
+        "charge_over_historical_diff": {
+          "psi": 0.0033,
+          "ks_stat": 0.0282,
+          "ks_pvalue": 0.4844657572402513,
+          "ks_significant": false,
+          "status": "NOMINAL"
+        },
+        "addon_service_count": {
+          "psi": 0.0069,
+          "ks_stat": 0.0305,
+          "ks_pvalue": 0.38232127815353484,
+          "ks_significant": false,
+          "status": "NOMINAL"
+        },
+        "is_auto_pay": {
+          "psi": 0.0,
+          "ks_stat": 0.0023,
+          "ks_pvalue": 1.0,
+          "ks_significant": false,
+          "status": "NOMINAL"
+        }
+      },
+      "categorical_drift": {
+        "gender": {
+          "psi": 0.0015,
+          "chi2_pvalue": 0.20259326215897025,
+          "status": "NOMINAL"
+        },
+        "Partner": {
+          "psi": 0.0001,
+          "chi2_pvalue": 0.784631487607272,
+          "status": "NOMINAL"
+        },
+        "Dependents": {
+          "psi": 0.0009,
+          "chi2_pvalue": 0.33020986248137646,
+          "status": "NOMINAL"
+        },
+        "PhoneService": {
+          "psi": 0.0009,
+          "chi2_pvalue": 0.3393961631790833,
+          "status": "NOMINAL"
+        },
+        "MultipleLines": {
+          "psi": 0.0026,
+          "chi2_pvalue": 0.2529854142577958,
+          "status": "NOMINAL"
+        },
+        "InternetService": {
+          "psi": 0.0024,
+          "chi2_pvalue": 0.2802120299232334,
+          "status": "NOMINAL"
+        },
+        "OnlineSecurity": {
+          "psi": 0.0006,
+          "chi2_pvalue": 0.7188592875932909,
+          "status": "NOMINAL"
+        },
+        "OnlineBackup": {
+          "psi": 0.0009,
+          "chi2_pvalue": 0.6116261908632799,
+          "status": "NOMINAL"
+        },
+        "DeviceProtection": {
+          "psi": 0.0006,
+          "chi2_pvalue": 0.715666990969601,
+          "status": "NOMINAL"
+        },
+        "TechSupport": {
+          "psi": 0.0043,
+          "chi2_pvalue": 0.11045917780718666,
+          "status": "NOMINAL"
+        },
+        "StreamingTV": {
+          "psi": 0.005,
+          "chi2_pvalue": 0.07289108495021963,
+          "status": "NOMINAL"
+        },
+        "StreamingMovies": {
+          "psi": 0.0053,
+          "chi2_pvalue": 0.06372483980722228,
+          "status": "NOMINAL"
+        },
+        "Contract": {
+          "psi": 0.0003,
+          "chi2_pvalue": 0.8415260474852323,
+          "status": "NOMINAL"
+        },
+        "PaperlessBilling": {
+          "psi": 0.0013,
+          "chi2_pvalue": 0.23304482112629296,
+          "status": "NOMINAL"
+        },
+        "PaymentMethod": {
+          "psi": 0.0002,
+          "chi2_pvalue": 0.9805875324081721,
+          "status": "NOMINAL"
+        }
+      }
+    },
+    {
+      "window_name": "Regime 2: Price Inflation Shift",
+      "rows": 1057,
+      "overall_status": "WARNING",
+      "retraining_triggered": false,
+      "critical_feature_count": 1,
+      "critical_features": [
+        "charge_over_historical_diff"
+      ],
+      "warning_features": [],
+      "prediction_drift": {
+        "psi": 0.0103,
+        "mean_prob": 0.3969,
+        "positive_rate_at_threshold": 0.3595,
+        "status": "NOMINAL"
+      },
+      "numeric_drift": {
+        "SeniorCitizen": {
+          "psi": 0.0006,
+          "ks_stat": 0.0087,
+          "ks_pvalue": 0.9999998043084571,
+          "ks_significant": false,
+          "status": "NOMINAL"
+        },
+        "tenure": {
+          "psi": 0.0058,
+          "ks_stat": 0.0229,
+          "ks_pvalue": 0.7391599755477914,
+          "ks_significant": false,
+          "status": "NOMINAL"
+        },
+        "MonthlyCharges": {
+          "psi": 0.0158,
+          "ks_stat": 0.0352,
+          "ks_pvalue": 0.22453452461705134,
+          "ks_significant": false,
+          "status": "NOMINAL"
+        },
+        "TotalCharges": {
+          "psi": 0.0171,
+          "ks_stat": 0.025,
+          "ks_pvalue": 0.637921946279519,
+          "ks_significant": false,
+          "status": "NOMINAL"
+        },
+        "avg_monthly_charge": {
+          "psi": 0.0201,
+          "ks_stat": 0.0499,
+          "ks_pvalue": 0.025256886969478663,
+          "ks_significant": false,
+          "status": "NOMINAL"
+        },
+        "charge_over_historical_diff": {
+          "psi": 0.2481,
+          "ks_stat": 0.1871,
+          "ks_pvalue": 4.537955575970974e-27,
+          "ks_significant": true,
+          "status": "CRITICAL"
+        },
+        "addon_service_count": {
+          "psi": 0.0069,
+          "ks_stat": 0.0305,
+          "ks_pvalue": 0.38232127815353484,
+          "ks_significant": false,
+          "status": "NOMINAL"
+        },
+        "is_auto_pay": {
+          "psi": 0.0,
+          "ks_stat": 0.0023,
+          "ks_pvalue": 1.0,
+          "ks_significant": false,
+          "status": "NOMINAL"
+        }
+      },
+      "categorical_drift": {
+        "gender": {
+          "psi": 0.0015,
+          "chi2_pvalue": 0.20259326215897025,
+          "status": "NOMINAL"
+        },
+        "Partner": {
+          "psi": 0.0001,
+          "chi2_pvalue": 0.784631487607272,
+          "status": "NOMINAL"
+        },
+        "Dependents": {
+          "psi": 0.0009,
+          "chi2_pvalue": 0.33020986248137646,
+          "status": "NOMINAL"
+        },
+        "PhoneService": {
+          "psi": 0.0009,
+          "chi2_pvalue": 0.3393961631790833,
+          "status": "NOMINAL"
+        },
+        "MultipleLines": {
+          "psi": 0.0026,
+          "chi2_pvalue": 0.2529854142577958,
+          "status": "NOMINAL"
+        },
+        "InternetService": {
+          "psi": 0.0024,
+          "chi2_pvalue": 0.2802120299232334,
+          "status": "NOMINAL"
+        },
+        "OnlineSecurity": {
+          "psi": 0.0006,
+          "chi2_pvalue": 0.7188592875932909,
+          "status": "NOMINAL"
+        },
+        "OnlineBackup": {
+          "psi": 0.0009,
+          "chi2_pvalue": 0.6116261908632799,
+          "status": "NOMINAL"
+        },
+        "DeviceProtection": {
+          "psi": 0.0006,
+          "chi2_pvalue": 0.715666990969601,
+          "status": "NOMINAL"
+        },
+        "TechSupport": {
+          "psi": 0.0043,
+          "chi2_pvalue": 0.11045917780718666,
+          "status": "NOMINAL"
+        },
+        "StreamingTV": {
+          "psi": 0.005,
+          "chi2_pvalue": 0.07289108495021963,
+          "status": "NOMINAL"
+        },
+        "StreamingMovies": {
+          "psi": 0.0053,
+          "chi2_pvalue": 0.06372483980722228,
+          "status": "NOMINAL"
+        },
+        "Contract": {
+          "psi": 0.0003,
+          "chi2_pvalue": 0.8415260474852323,
+          "status": "NOMINAL"
+        },
+        "PaperlessBilling": {
+          "psi": 0.0013,
+          "chi2_pvalue": 0.23304482112629296,
+          "status": "NOMINAL"
+        },
+        "PaymentMethod": {
+          "psi": 0.0002,
+          "chi2_pvalue": 0.9805875324081721,
+          "status": "NOMINAL"
+        }
+      }
+    },
+    {
+      "window_name": "Regime 3: Severe Acquisition Shift",
+      "rows": 1057,
+      "overall_status": "CRITICAL_RETRAIN",
+      "retraining_triggered": true,
+      "critical_feature_count": 9,
+      "critical_features": [
+        "tenure",
+        "MonthlyCharges",
+        "TotalCharges",
+        "avg_monthly_charge",
+        "charge_over_historical_diff",
+        "is_auto_pay",
+        "InternetService",
+        "Contract",
+        "PaymentMethod"
+      ],
+      "warning_features": [],
+      "prediction_drift": {
+        "psi": 1.3523,
+        "mean_prob": 0.7164,
+        "positive_rate_at_threshold": 0.8609,
+        "status": "CRITICAL"
+      },
+      "numeric_drift": {
+        "SeniorCitizen": {
+          "psi": 0.0006,
+          "ks_stat": 0.0087,
+          "ks_pvalue": 0.9999998043084571,
+          "ks_significant": false,
+          "status": "NOMINAL"
+        },
+        "tenure": {
+          "psi": 7.8434,
+          "ks_stat": 0.6882,
+          "ks_pvalue": 2.124e-321,
+          "ks_significant": true,
+          "status": "CRITICAL"
+        },
+        "MonthlyCharges": {
+          "psi": 3.1685,
+          "ks_stat": 0.346,
+          "ks_pvalue": 3.2094747039810117e-93,
+          "ks_significant": true,
+          "status": "CRITICAL"
+        },
+        "TotalCharges": {
+          "psi": 5.03,
+          "ks_stat": 0.4512,
+          "ks_pvalue": 5.790609844163065e-161,
+          "ks_significant": true,
+          "status": "CRITICAL"
+        },
+        "avg_monthly_charge": {
+          "psi": 3.1671,
+          "ks_stat": 0.3429,
+          "ks_pvalue": 1.7259212268533976e-91,
+          "ks_significant": true,
+          "status": "CRITICAL"
+        },
+        "charge_over_historical_diff": {
+          "psi": 10.72,
+          "ks_stat": 0.4591,
+          "ks_pvalue": 6.669687278693632e-167,
+          "ks_significant": true,
+          "status": "CRITICAL"
+        },
+        "addon_service_count": {
+          "psi": 0.0069,
+          "ks_stat": 0.0305,
+          "ks_pvalue": 0.38232127815353484,
+          "ks_significant": false,
+          "status": "NOMINAL"
+        },
+        "is_auto_pay": {
+          "psi": 0.4707,
+          "ks_stat": 0.2986,
+          "ks_pvalue": 4.2370788185725214e-69,
+          "ks_significant": true,
+          "status": "CRITICAL"
+        }
+      },
+      "categorical_drift": {
+        "gender": {
+          "psi": 0.0015,
+          "chi2_pvalue": 0.20259326215897025,
+          "status": "NOMINAL"
+        },
+        "Partner": {
+          "psi": 0.0001,
+          "chi2_pvalue": 0.784631487607272,
+          "status": "NOMINAL"
+        },
+        "Dependents": {
+          "psi": 0.0009,
+          "chi2_pvalue": 0.33020986248137646,
+          "status": "NOMINAL"
+        },
+        "PhoneService": {
+          "psi": 0.0009,
+          "chi2_pvalue": 0.3393961631790833,
+          "status": "NOMINAL"
+        },
+        "MultipleLines": {
+          "psi": 0.0026,
+          "chi2_pvalue": 0.2529854142577958,
+          "status": "NOMINAL"
+        },
+        "InternetService": {
+          "psi": 0.6638,
+          "chi2_pvalue": 3.395151124325897e-134,
+          "status": "CRITICAL"
+        },
+        "OnlineSecurity": {
+          "psi": 0.0006,
+          "chi2_pvalue": 0.7188592875932909,
+          "status": "NOMINAL"
+        },
+        "OnlineBackup": {
+          "psi": 0.0009,
+          "chi2_pvalue": 0.6116261908632799,
+          "status": "NOMINAL"
+        },
+        "DeviceProtection": {
+          "psi": 0.0006,
+          "chi2_pvalue": 0.715666990969601,
+          "status": "NOMINAL"
+        },
+        "TechSupport": {
+          "psi": 0.0043,
+          "chi2_pvalue": 0.11045917780718666,
+          "status": "NOMINAL"
+        },
+        "StreamingTV": {
+          "psi": 0.005,
+          "chi2_pvalue": 0.07289108495021963,
+          "status": "NOMINAL"
+        },
+        "StreamingMovies": {
+          "psi": 0.0053,
+          "chi2_pvalue": 0.06372483980722228,
+          "status": "NOMINAL"
+        },
+        "Contract": {
+          "psi": 0.5462,
+          "chi2_pvalue": 3.3182943025217366e-96,
+          "status": "CRITICAL"
+        },
+        "PaperlessBilling": {
+          "psi": 0.0013,
+          "chi2_pvalue": 0.23304482112629296,
+          "status": "NOMINAL"
+        },
+        "PaymentMethod": {
+          "psi": 0.9418,
+          "chi2_pvalue": 2.2191183213821463e-217,
+          "status": "CRITICAL"
+        }
+      }
+    }
+  ]
+}

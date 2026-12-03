@@ -1,0 +1,35 @@
+"""Tests for Batch CLI scoring and PSI/KS/Chi-Square drift monitoring."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pandas as pd
+
+from src.monitoring import run_drift_monitoring
+from src.serving.predict_batch import run_batch_scoring
+
+
+def test_batch_cli_scoring(tmp_path: Path):
+    out_csv = tmp_path / "batch_out.csv"
+    summary = run_batch_scoring(
+        input_path="data/processed/sample_batch_unseen.csv",
+        output_path=out_csv,
+        backend="joblib",
+    )
+    assert out_csv.exists()
+    df_out = pd.read_csv(out_csv)
+    assert len(df_out) == 200
+    assert summary["rows_scored"] == 200
+    assert set(["customerID", "churn_probability", "churn_prediction", "risk_tier"]).issubset(df_out.columns)
+
+
+def test_drift_monitoring_regimes():
+    report = run_drift_monitoring()
+    assert Path("artifacts/drift_report.json").exists()
+    regimes = {r["window_name"]: r for r in report["regimes"]}
+    assert regimes["Regime 1: Nominal Holdout"]["overall_status"] == "NOMINAL"
+    assert regimes["Regime 2: Price Inflation Shift"]["overall_status"] == "WARNING"
+    assert regimes["Regime 3: Severe Acquisition Shift"]["overall_status"] == "CRITICAL_RETRAIN"
+    assert regimes["Regime 3: Severe Acquisition Shift"]["retraining_triggered"] is True
