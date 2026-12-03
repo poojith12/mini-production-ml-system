@@ -104,6 +104,11 @@ def recall_at_precision(y_true: np.ndarray, y_prob: np.ndarray, min_precision: f
     return float(np.max(valid)) if len(valid) > 0 else 0.0
 
 
+def get_assumed_save_rate(cost_cfg: dict[str, Any]) -> float:
+    """Read assumed campaign save rate (with backward compatibility for legacy bundles)."""
+    return float(cost_cfg.get("assumed_save_rate", cost_cfg.get("empirical_save_rate", 0.40)))
+
+
 def score_split(
     y_true: np.ndarray,
     y_prob: np.ndarray,
@@ -116,7 +121,7 @@ def score_split(
         y_pred,
         ltv_saved=float(cost_cfg["ltv_saved_on_retention"]),
         offer_cost=float(cost_cfg["retention_offer_cost"]),
-        save_rate=float(cost_cfg["empirical_save_rate"]),
+        save_rate=get_assumed_save_rate(cost_cfg),
     )
     return {
         "threshold": float(threshold),
@@ -324,7 +329,7 @@ def run_training(config_path: str | Path = "configs/config.yaml") -> dict[str, A
             val_prob,
             float(cost_cfg["ltv_saved_on_retention"]),
             float(cost_cfg["retention_offer_cost"]),
-            float(cost_cfg["empirical_save_rate"]),
+            get_assumed_save_rate(cost_cfg),
         )
         val_summary[name] = {
             "at_0_50": score_split(y_val, val_prob, 0.50, cost_cfg),
@@ -382,7 +387,7 @@ def run_training(config_path: str | Path = "configs/config.yaml") -> dict[str, A
         "champion_threshold": champion_threshold,
         "theoretical_bayes_threshold": round(
             float(cost_cfg["retention_offer_cost"])
-            / (float(cost_cfg["empirical_save_rate"]) * float(cost_cfg["ltv_saved_on_retention"])),
+            / (get_assumed_save_rate(cost_cfg) * float(cost_cfg["ltv_saved_on_retention"])),
             4,
         ),
         "best_hyperparams": {

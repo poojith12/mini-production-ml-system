@@ -10,7 +10,9 @@ import os
 import time
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 import numpy as np
 import pandas as pd
 
@@ -44,6 +46,10 @@ class RuntimeTelemetry:
             self.fallback_count += 1
         self.latencies_ms.append(latency_ms)
 
+    def record_error(self) -> None:
+        self.total_requests += 1
+        self.total_errors += 1
+
 
 state: dict[str, Any] = {
     "service": None,
@@ -76,14 +82,32 @@ app = FastAPI(
 )
 
 
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError) -> Response:
+    tel: RuntimeTelemetry = state["telemetry"]
+    tel.record_error()
+    logger.warning(
+        json.dumps(
+            {
+                "event": "request_validation_error",
+                "path": request.url.path,
+                "status_code": 422,
+                "error_count": len(exc.errors()),
+            }
+        )
+    )
+    return await request_validation_exception_handler(request, exc)
+
+
 @app.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
+    tel: RuntimeTelemetry = state["telemetry"]
     try:
         svc = get_service()
     except Exception as exc:
+        tel.record_error()
         raise HTTPException(status_code=503, detail=f"Model artifact unavailable: {exc}") from exc
 
-    tel: RuntimeTelemetry = state["telemetry"]
     return HealthResponse(
         status="ok",
         model_loaded=True,
@@ -116,14 +140,18 @@ def predict(
     simulate_failure: bool = Query(default=False, description="Test graceful fallback when primary model fails."),
 ) -> PredictResponse:
     t0 = time.perf_counter()
-    svc = get_service()
     tel: RuntimeTelemetry = state["telemetry"]
-
-    row_dict = req.subscriber.model_dump()
-    df = pd.DataFrame([row_dict])
-    res = svc.predict_dataframe(df, backend=req.backend, force_fallback=simulate_failure)[0]
-    total_ms = round((time.perf_counter() - t0) * 1000.0, 4)
-    res["latency_ms"] = total_ms
+    try:
+        svc = get_service()
+        row_dict = req.subscriber.model_dump()
+        df = pd.DataFrame([row_dict])
+        res = svc.predict_dataframe(df, backend=req.backend, force_fallback=simulate_failure)[0]
+        total_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+        res["latency_ms"] = total_ms
+    except Exception as exc:
+        tel.record_error()
+        logger.error(json.dumps({"event": "prediction_unhandled_error", "error": str(exc)}))
+        raise
 
     tel.record(latency_ms=total_ms, fallback_used=res["fallback_used"])
     logger.info(
@@ -146,13 +174,17 @@ def predict(
 @app.post("/predict/batch", response_model=BatchPredictResponse)
 def predict_batch(req: BatchPredictRequest) -> BatchPredictResponse:
     t0 = time.perf_counter()
-    svc = get_service()
     tel: RuntimeTelemetry = state["telemetry"]
-
-    rows = [s.model_dump() for s in req.subscribers]
-    df = pd.DataFrame(rows)
-    preds = svc.predict_dataframe(df, backend=req.backend)
-    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+    try:
+        svc = get_service()
+        rows = [s.model_dump() for s in req.subscribers]
+        df = pd.DataFrame(rows)
+        preds = svc.predict_dataframe(df, backend=req.backend)
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+    except Exception as exc:
+        tel.record_error()
+        logger.error(json.dumps({"event": "batch_prediction_unhandled_error", "error": str(exc)}))
+        raise
 
     any_fallback = any(p["fallback_used"] for p in preds)
     tel.record(latency_ms=elapsed_ms, fallback_used=any_fallback)
@@ -175,10 +207,10 @@ def prometheus_metrics() -> Response:
     p99 = float(np.percentile(lats, 99)) if lats else 0.0
 
     lines = [
-        "# HELP churn_requests_total Total inference requests served",
+        "# HELP churn_requests_total Total inference requests received",
         "# TYPE churn_requests_total counter",
         f"churn_requests_total {tel.total_requests}",
-        "# HELP churn_errors_total Total failed inference requests",
+        "# HELP churn_errors_total Total failed or validation-rejected (4xx/5xx) inference requests",
         "# TYPE churn_errors_total counter",
         f"churn_errors_total {tel.total_errors}",
         "# HELP churn_fallback_total Total requests routed to heuristic fallback",

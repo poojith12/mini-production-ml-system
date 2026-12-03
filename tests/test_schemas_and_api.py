@@ -41,7 +41,10 @@ def test_health_and_model_info():
 
         info = client.get("/model/info")
         assert info.status_code == 200
-        assert "optimal_threshold" in info.json()
+        info_body = info.json()
+        assert "optimal_threshold" in info_body
+        assert info_body["cost_matrix"]["assumed_save_rate"] == 0.40
+        assert "empirical_save_rate" not in info_body["cost_matrix"]
 
 
 def test_predict_joblib_and_onnx_parity():
@@ -74,11 +77,21 @@ def test_edge_cases_missing_unseen_and_outliers():
         assert any("extreme_numeric_outlier:MonthlyCharges" in w for w in r3.json()["warnings"])
 
 
+def _parse_metric(metrics_text: str, name: str) -> float:
+    for line in metrics_text.splitlines():
+        if line.startswith(f"{name} "):
+            return float(line.split()[1])
+    raise AssertionError(f"Metric {name} not found")
+
+
 def test_malformed_payloads_return_422():
     with TestClient(app) as client:
+        before_err = _parse_metric(client.get("/metrics").text, "churn_errors_total")
         assert client.post("/predict", json={"subscriber": {**VALID_SUBSCRIBER, "tenure": -5}}).status_code == 422
         assert client.post("/predict", json={"subscriber": {**VALID_SUBSCRIBER, "SeniorCitizen": 3}}).status_code == 422
         assert client.post("/predict", json={}).status_code == 422
+        after_err = _parse_metric(client.get("/metrics").text, "churn_errors_total")
+        assert after_err - before_err == 3.0
 
 
 def test_graceful_fallback_on_model_failure():

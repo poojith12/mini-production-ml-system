@@ -40,7 +40,10 @@ class ChurnPredictorService:
         self.pipeline = bundle["champion_pipeline"]
         self.fallback_heuristic = bundle["fallback_heuristic"]
         self.optimal_threshold: float = float(bundle["optimal_threshold"])
-        self.cost_matrix: dict[str, Any] = bundle["cost_matrix"]
+        raw_cost = dict(bundle["cost_matrix"])
+        if "empirical_save_rate" in raw_cost and "assumed_save_rate" not in raw_cost:
+            raw_cost["assumed_save_rate"] = raw_cost.pop("empirical_save_rate")
+        self.cost_matrix: dict[str, Any] = raw_cost
         self.ref_stats: dict[str, Any] = bundle["training_reference_stats"]
 
         self.ort_session: ort.InferenceSession | None = None

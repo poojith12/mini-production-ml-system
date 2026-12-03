@@ -22,7 +22,7 @@ from sklearn.metrics import (
 
 from src.data_pipeline import load_config
 from src.features import TARGET_COL, engineer_domain_features
-from src.train import compute_retention_savings, score_split
+from src.train import compute_retention_savings, get_assumed_save_rate, score_split
 
 
 def run_evaluation(config_path: str | Path = "configs/config.yaml") -> dict[str, Any]:
@@ -64,9 +64,10 @@ def run_evaluation(config_path: str | Path = "configs/config.yaml") -> dict[str,
     n_test = len(y_test)
     n_pos_test = int(np.sum(y_test == 1))
     n_neg_test = int(np.sum(y_test == 0))
+    save_rate = get_assumed_save_rate(cost_cfg)
     treat_all_savings = (
         n_pos_test
-        * (float(cost_cfg["empirical_save_rate"]) * float(cost_cfg["ltv_saved_on_retention"]) - float(cost_cfg["retention_offer_cost"]))
+        * (save_rate * float(cost_cfg["ltv_saved_on_retention"]) - float(cost_cfg["retention_offer_cost"]))
         - n_neg_test * float(cost_cfg["retention_offer_cost"])
     )
 
@@ -139,11 +140,11 @@ def run_evaluation(config_path: str | Path = "configs/config.yaml") -> dict[str,
     for t in thresholds:
         vs = compute_retention_savings(
             y_val, (champ_val_probs >= t).astype(int),
-            float(cost_cfg["ltv_saved_on_retention"]), float(cost_cfg["retention_offer_cost"]), float(cost_cfg["empirical_save_rate"])
+            float(cost_cfg["ltv_saved_on_retention"]), float(cost_cfg["retention_offer_cost"]), save_rate
         )
         ts = compute_retention_savings(
             y_test, (champ_test_probs >= t).astype(int),
-            float(cost_cfg["ltv_saved_on_retention"]), float(cost_cfg["retention_offer_cost"]), float(cost_cfg["empirical_save_rate"])
+            float(cost_cfg["ltv_saved_on_retention"]), float(cost_cfg["retention_offer_cost"]), save_rate
         )
         val_sav_1k.append(vs["net_savings_per_1k_usd"])
         test_sav_1k.append(ts["net_savings_per_1k_usd"])

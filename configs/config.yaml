@@ -16,10 +16,10 @@ data:
 business_cost:
   ltv_saved_on_retention: 400.0
   retention_offer_cost: 50.0
-  empirical_save_rate: 0.40
-  # Expected net savings per True Positive: 0.40 * 400 - 50 = +110.0
-  # Expected net cost per False Positive: -50.0
-  # Theoretical Bayes threshold: 50 / (0.40 * 400) = 0.3125
+  assumed_save_rate: 0.40  # Assumed illustrative intervention save rate (parameterized cost model)
+  # Simulated expected net savings per True Positive: 0.40 * 400 - 50 = +110.0
+  # Simulated expected net cost per False Positive: -50.0
+  # Theoretical Bayes threshold (calibrated scale): 50 / (0.40 * 400) = 0.3125
 
 slas:
   online_p95_latency_ms: 25.0
