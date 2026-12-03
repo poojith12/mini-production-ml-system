@@ -47,4 +47,6 @@ def test_joblib_and_onnx_artifacts_exist():
     assert Path("artifacts/churn_model.onnx").exists()
     bundle = joblib.load("artifacts/churn_model_bundle.joblib")
     assert 0.1 < bundle["optimal_threshold"] < 0.9
+    assert bundle["fallback_threshold"] == 0.3125
+    assert "candidate_models" not in bundle
     assert bundle["fallback_heuristic"] is not None

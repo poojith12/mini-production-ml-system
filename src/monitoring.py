@@ -55,13 +55,20 @@ def compute_categorical_psi_and_chi2(
 
     psi = float(np.sum((act_p - exp_p) * np.log(act_p / exp_p)))
 
-    # Chi-Square on known training categories (scaling expected counts to actual sample size)
+    # Chi-Square on known training categories plus an explicit unseen bucket when novel categories appear
     known_cats = list(ref_proportions.keys())
-    obs_counts = np.array([float((actual_series.astype(str) == c).sum()) for c in known_cats])
-    exp_counts = np.array([max(ref_proportions[c] * n, 1e-3) for c in known_cats])
-    exp_counts = exp_counts * (max(obs_counts.sum(), 1.0) / exp_counts.sum())
-    if len(known_cats) >= 2 and obs_counts.sum() > 0:
-        _, p_val = chisquare(f_obs=obs_counts, f_exp=exp_counts)
+    s_col = actual_series.astype(str)
+    obs_counts = [float((s_col == c).sum()) for c in known_cats]
+    exp_counts = [max(ref_proportions[c] * n, 1e-3) for c in known_cats]
+    unseen_obs = float((~s_col.isin(known_cats)).sum())
+    if unseen_obs > 0.0:
+        obs_counts.append(unseen_obs)
+        exp_counts.append(1e-3)
+    obs_arr = np.array(obs_counts, dtype=float)
+    exp_arr = np.array(exp_counts, dtype=float)
+    exp_arr = exp_arr * (max(obs_arr.sum(), 1.0) / exp_arr.sum())
+    if len(obs_arr) >= 2 and obs_arr.sum() > 0:
+        _, p_val = chisquare(f_obs=obs_arr, f_exp=exp_arr)
     else:
         p_val = 1.0
     return psi, float(p_val)
@@ -82,6 +89,7 @@ def evaluate_drift_window(
     psi_warn = float(mon_cfg["psi_warning_threshold"])
     psi_crit = float(mon_cfg["psi_critical_threshold"])
     ks_alpha = float(mon_cfg["ks_alpha"])
+    chi2_alpha = float(mon_cfg["chi2_alpha"])
     min_crit_feats = int(mon_cfg["retraining_trigger_min_critical_features"])
 
     numeric_drift: dict[str, Any] = {}
@@ -123,6 +131,7 @@ def evaluate_drift_window(
         categorical_drift[col] = {
             "psi": round(psi, 4),
             "chi2_pvalue": float(chi2_p),
+            "chi2_significant": bool(chi2_p < chi2_alpha),
             "status": status,
         }
 
@@ -162,11 +171,18 @@ def evaluate_drift_window(
     }
 
 
-def run_drift_monitoring(config_path: str | Path = "configs/config.yaml") -> dict[str, Any]:
+def run_drift_monitoring(
+    config_path: str | Path = "configs/config.yaml",
+    report_path: str | Path | None = None,
+    plot_path: str | Path | None = None,
+) -> dict[str, Any]:
     cfg = load_config(config_path)
     processed_dir = Path(cfg["data"]["processed_dir"])
     plots_dir = Path(cfg["artifacts"]["plots_dir"])
-    plots_dir.mkdir(parents=True, exist_ok=True)
+    out_plot = Path(plot_path) if plot_path is not None else plots_dir / "drift_monitoring_simulation.png"
+    out_report = Path(report_path) if report_path is not None else Path(cfg["artifacts"]["drift_report_path"])
+    out_plot.parent.mkdir(parents=True, exist_ok=True)
+    out_report.parent.mkdir(parents=True, exist_ok=True)
 
     bundle = joblib.load(cfg["artifacts"]["joblib_bundle_path"])
     train_df = pd.read_csv(processed_dir / "train.csv")
@@ -242,12 +258,12 @@ def run_drift_monitoring(config_path: str | Path = "configs/config.yaml") -> dic
             b_cd = bars[idx_cd]
             h_cd = reg["numeric_drift"]["charge_over_historical_diff"]["psi"]
             ax.text(
-                b_cd.get_x() + b_cd.get_width() / 2,
-                h_cd * 1.18,
+                b_cd.get_x() + b_cd.get_width() / 2 - 0.045,
+                h_cd * 1.32,
                 f"{h_cd:.3f}",
                 ha="center",
                 va="bottom",
-                fontsize=7.5,
+                fontsize=7.0,
                 fontweight="bold",
                 color="#92400e",
             )
@@ -263,14 +279,14 @@ def run_drift_monitoring(config_path: str | Path = "configs/config.yaml") -> dic
     ax.grid(axis="y", which="both", alpha=0.22)
     ax.legend(loc="upper left", fontsize=7.8, ncol=2)
     plt.tight_layout()
-    plt.savefig(plots_dir / "drift_monitoring_simulation.png", dpi=300, bbox_inches="tight")
+    plt.savefig(out_plot, dpi=300, bbox_inches="tight")
     plt.close(fig)
 
     report = {
         "thresholds": mon_cfg,
         "regimes": regimes,
     }
-    Path(cfg["artifacts"]["drift_report_path"]).write_text(json.dumps(report, indent=2), encoding="utf-8")
+    out_report.write_text(json.dumps(report, indent=2), encoding="utf-8")
     for reg in regimes:
         print(
             f"{reg['window_name']} -> status={reg['overall_status']}, "

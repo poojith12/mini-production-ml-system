@@ -20,7 +20,7 @@ class HeuristicChurnRule(BaseEstimator, ClassifierMixin):
       +1 if PaymentMethod == 'Electronic check'
       +1 if tenure <= 12 months
     Empirical churn probability for each risk bucket [0..5] is fitted strictly on
-    the training partition with Laplace smoothing.
+    the training partition with empirical-Bayes (m-estimate) smoothing toward the training prior.
     """
 
     def __init__(self, prior_fallback: float = 0.2654) -> None:
@@ -54,7 +54,7 @@ class HeuristicChurnRule(BaseEstimator, ClassifierMixin):
             mask = scores == bucket
             n_b = int(np.sum(mask))
             pos_b = int(np.sum(y_arr[mask])) if n_b > 0 else 0
-            # Laplace smoothing toward training prior (pseudo-count = 5)
+            # Empirical-Bayes (m-estimate) shrinkage toward training prior (pseudo-count m = 5)
             bucket_probs[bucket] = float((pos_b + 5.0 * global_prior) / (n_b + 5.0))
         self.bucket_probs_ = bucket_probs
         return self

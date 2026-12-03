@@ -10,8 +10,8 @@ jobs:
   ml-pipeline-and-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Install pinned dependencies
@@ -24,6 +24,8 @@ jobs:
         run: python -m src.train
       - name: Evaluate on held-out test split
         run: python -m src.evaluate
+      - name: Run drift monitoring simulation
+        run: python -m src.monitoring
       - name: Run batch CLI smoke test
         run: python -m src.serving.predict_batch --input data/processed/sample_batch_unseen.csv --output artifacts/batch_predictions.csv
       - name: Run pytest suite

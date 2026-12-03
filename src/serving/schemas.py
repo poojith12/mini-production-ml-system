@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -40,11 +41,30 @@ class SubscriberFeatures(BaseModel):
     MonthlyCharges: float = Field(..., ge=0.0, le=2000.0)
     TotalCharges: Optional[Union[float, str]] = Field(default=None)
 
+    @field_validator("customerID", mode="before")
+    @classmethod
+    def normalize_customer_id(cls, v: Any) -> str:
+        if v is None:
+            return "ANONYMOUS"
+        if isinstance(v, bool):
+            raise ValueError("customerID must be a string, not a boolean")
+        s = str(v).strip()
+        return s if s else "ANONYMOUS"
+
+    @field_validator("SeniorCitizen", "tenure", "MonthlyCharges", mode="before")
+    @classmethod
+    def reject_booleans_for_numeric(cls, v: Any) -> Any:
+        if isinstance(v, bool):
+            raise ValueError("Boolean value is not valid for numeric/binary subscriber attributes")
+        return v
+
     @field_validator("TotalCharges", mode="before")
     @classmethod
     def coerce_total_charges(cls, v: Any) -> Optional[float]:
         if v is None:
             return None
+        if isinstance(v, bool):
+            raise ValueError("TotalCharges must be numeric or blank/null, not a boolean")
         if isinstance(v, str):
             stripped = v.strip()
             if stripped == "" or stripped.lower() in {"nan", "null", "none"}:
@@ -58,8 +78,10 @@ class SubscriberFeatures(BaseModel):
         else:
             raise ValueError("TotalCharges must be a number or null")
 
-        if val < 0.0 or val > 100000.0:
-            raise ValueError("TotalCharges must be between 0.0 and 100000.0")
+        if math.isnan(val):
+            return None
+        if math.isinf(val) or val < 0.0 or val > 100000.0:
+            raise ValueError("TotalCharges must be finite and between 0.0 and 100000.0")
         return val
 
 

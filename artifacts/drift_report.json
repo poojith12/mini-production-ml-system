@@ -84,76 +84,91 @@
         "gender": {
           "psi": 0.0015,
           "chi2_pvalue": 0.20259326215897025,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "Partner": {
           "psi": 0.0001,
           "chi2_pvalue": 0.784631487607272,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "Dependents": {
           "psi": 0.0009,
           "chi2_pvalue": 0.33020986248137646,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "PhoneService": {
           "psi": 0.0009,
           "chi2_pvalue": 0.3393961631790833,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "MultipleLines": {
           "psi": 0.0026,
           "chi2_pvalue": 0.2529854142577958,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "InternetService": {
           "psi": 0.0024,
           "chi2_pvalue": 0.2802120299232334,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "OnlineSecurity": {
           "psi": 0.0006,
           "chi2_pvalue": 0.7188592875932909,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "OnlineBackup": {
           "psi": 0.0009,
           "chi2_pvalue": 0.6116261908632799,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "DeviceProtection": {
           "psi": 0.0006,
           "chi2_pvalue": 0.715666990969601,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "TechSupport": {
           "psi": 0.0043,
           "chi2_pvalue": 0.11045917780718666,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "StreamingTV": {
           "psi": 0.005,
           "chi2_pvalue": 0.07289108495021963,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "StreamingMovies": {
           "psi": 0.0053,
           "chi2_pvalue": 0.06372483980722228,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "Contract": {
           "psi": 0.0003,
           "chi2_pvalue": 0.8415260474852323,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "PaperlessBilling": {
           "psi": 0.0013,
           "chi2_pvalue": 0.23304482112629296,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "PaymentMethod": {
           "psi": 0.0002,
           "chi2_pvalue": 0.9805875324081721,
+          "chi2_significant": false,
           "status": "NOMINAL"
         }
       }
@@ -236,76 +251,91 @@
         "gender": {
           "psi": 0.0015,
           "chi2_pvalue": 0.20259326215897025,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "Partner": {
           "psi": 0.0001,
           "chi2_pvalue": 0.784631487607272,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "Dependents": {
           "psi": 0.0009,
           "chi2_pvalue": 0.33020986248137646,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "PhoneService": {
           "psi": 0.0009,
           "chi2_pvalue": 0.3393961631790833,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "MultipleLines": {
           "psi": 0.0026,
           "chi2_pvalue": 0.2529854142577958,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "InternetService": {
           "psi": 0.0024,
           "chi2_pvalue": 0.2802120299232334,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "OnlineSecurity": {
           "psi": 0.0006,
           "chi2_pvalue": 0.7188592875932909,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "OnlineBackup": {
           "psi": 0.0009,
           "chi2_pvalue": 0.6116261908632799,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "DeviceProtection": {
           "psi": 0.0006,
           "chi2_pvalue": 0.715666990969601,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "TechSupport": {
           "psi": 0.0043,
           "chi2_pvalue": 0.11045917780718666,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "StreamingTV": {
           "psi": 0.005,
           "chi2_pvalue": 0.07289108495021963,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "StreamingMovies": {
           "psi": 0.0053,
           "chi2_pvalue": 0.06372483980722228,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "Contract": {
           "psi": 0.0003,
           "chi2_pvalue": 0.8415260474852323,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "PaperlessBilling": {
           "psi": 0.0013,
           "chi2_pvalue": 0.23304482112629296,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "PaymentMethod": {
           "psi": 0.0002,
           "chi2_pvalue": 0.9805875324081721,
+          "chi2_significant": false,
           "status": "NOMINAL"
         }
       }
@@ -396,76 +426,91 @@
         "gender": {
           "psi": 0.0015,
           "chi2_pvalue": 0.20259326215897025,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "Partner": {
           "psi": 0.0001,
           "chi2_pvalue": 0.784631487607272,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "Dependents": {
           "psi": 0.0009,
           "chi2_pvalue": 0.33020986248137646,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "PhoneService": {
           "psi": 0.0009,
           "chi2_pvalue": 0.3393961631790833,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "MultipleLines": {
           "psi": 0.0026,
           "chi2_pvalue": 0.2529854142577958,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "InternetService": {
           "psi": 0.6638,
           "chi2_pvalue": 3.395151124325897e-134,
+          "chi2_significant": true,
           "status": "CRITICAL"
         },
         "OnlineSecurity": {
           "psi": 0.0006,
           "chi2_pvalue": 0.7188592875932909,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "OnlineBackup": {
           "psi": 0.0009,
           "chi2_pvalue": 0.6116261908632799,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "DeviceProtection": {
           "psi": 0.0006,
           "chi2_pvalue": 0.715666990969601,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "TechSupport": {
           "psi": 0.0043,
           "chi2_pvalue": 0.11045917780718666,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "StreamingTV": {
           "psi": 0.005,
           "chi2_pvalue": 0.07289108495021963,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "StreamingMovies": {
           "psi": 0.0053,
           "chi2_pvalue": 0.06372483980722228,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "Contract": {
           "psi": 0.5462,
           "chi2_pvalue": 3.3182943025217366e-96,
+          "chi2_significant": true,
           "status": "CRITICAL"
         },
         "PaperlessBilling": {
           "psi": 0.0013,
           "chi2_pvalue": 0.23304482112629296,
+          "chi2_significant": false,
           "status": "NOMINAL"
         },
         "PaymentMethod": {
           "psi": 0.9418,
           "chi2_pvalue": 2.2191183213821463e-217,
+          "chi2_significant": true,
           "status": "CRITICAL"
         }
       }

@@ -358,7 +358,13 @@ def run_training(config_path: str | Path = "configs/config.yaml") -> dict[str, A
         "bin_proportions": [float(p) for p in prob_props],
     }
 
-    # Serialize Joblib Bundle (Champion + Fallback Heuristic + Reference Stats + Metadata)
+    bayes_threshold = round(
+        float(cost_cfg["retention_offer_cost"])
+        / (get_assumed_save_rate(cost_cfg) * float(cost_cfg["ltv_saved_on_retention"])),
+        4,
+    )
+
+    # Decouple lightweight serving bundle (~209 KB) from offline candidate archive
     bundle_path = Path(cfg["artifacts"]["joblib_bundle_path"])
     bundle_path.parent.mkdir(parents=True, exist_ok=True)
     bundle = {
@@ -368,12 +374,23 @@ def run_training(config_path: str | Path = "configs/config.yaml") -> dict[str, A
         "champion_pipeline": champion_pipe,
         "fallback_heuristic": heuristic,
         "optimal_threshold": champion_threshold,
+        "fallback_threshold": bayes_threshold,
         "cost_matrix": cost_cfg,
         "training_reference_stats": ref_stats,
-        "candidate_models": candidates,
-        "val_summary": val_summary,
     }
     joblib.dump(bundle, bundle_path)
+
+    candidates_path = bundle_path.parent / "training_candidates.joblib"
+    joblib.dump(
+        {
+            "candidate_models": candidates,
+            "val_summary": val_summary,
+            "champion_name": champion_name,
+            "optimal_threshold": champion_threshold,
+            "fallback_threshold": bayes_threshold,
+        },
+        candidates_path,
+    )
 
     # Export Champion to ONNX & verify numerical parity
     onnx_path = Path(cfg["artifacts"]["onnx_model_path"])
@@ -385,11 +402,8 @@ def run_training(config_path: str | Path = "configs/config.yaml") -> dict[str, A
         "model_version": cfg["project"]["model_version"],
         "champion_name": champion_name,
         "champion_threshold": champion_threshold,
-        "theoretical_bayes_threshold": round(
-            float(cost_cfg["retention_offer_cost"])
-            / (get_assumed_save_rate(cost_cfg) * float(cost_cfg["ltv_saved_on_retention"])),
-            4,
-        ),
+        "fallback_threshold": bayes_threshold,
+        "theoretical_bayes_threshold": bayes_threshold,
         "best_hyperparams": {
             "logistic_regression_C": best_lr_c,
             "lightgbm_cost_weighted": best_lgbm_params,

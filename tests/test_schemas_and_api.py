@@ -76,6 +76,11 @@ def test_edge_cases_missing_unseen_and_outliers():
         assert r3.status_code == 200
         assert any("extreme_numeric_outlier:MonthlyCharges" in w for w in r3.json()["warnings"])
 
+        # Null customerID under pandas nullable string dtype must not trigger HTTP 500
+        r4 = client.post("/predict", json={"subscriber": {**VALID_SUBSCRIBER, "customerID": None}})
+        assert r4.status_code == 200
+        assert r4.json()["customer_id"] == "ANONYMOUS"
+
 
 def _parse_metric(metrics_text: str, name: str) -> float:
     for line in metrics_text.splitlines():
@@ -89,9 +94,11 @@ def test_malformed_payloads_return_422():
         before_err = _parse_metric(client.get("/metrics").text, "churn_errors_total")
         assert client.post("/predict", json={"subscriber": {**VALID_SUBSCRIBER, "tenure": -5}}).status_code == 422
         assert client.post("/predict", json={"subscriber": {**VALID_SUBSCRIBER, "SeniorCitizen": 3}}).status_code == 422
+        assert client.post("/predict", json={"subscriber": {**VALID_SUBSCRIBER, "SeniorCitizen": True}}).status_code == 422
+        assert client.post("/predict", json={"subscriber": {**VALID_SUBSCRIBER, "TotalCharges": True}}).status_code == 422
         assert client.post("/predict", json={}).status_code == 422
         after_err = _parse_metric(client.get("/metrics").text, "churn_errors_total")
-        assert after_err - before_err == 3.0
+        assert after_err - before_err == 5.0
 
 
 def test_graceful_fallback_on_model_failure():
@@ -101,6 +108,7 @@ def test_graceful_fallback_on_model_failure():
         data = r.json()
         assert data["fallback_used"] is True
         assert data["inference_backend"] == "heuristic_fallback"
+        assert data["threshold_used"] == 0.3125
         assert 0.0 <= data["churn_probability"] <= 1.0
 
 

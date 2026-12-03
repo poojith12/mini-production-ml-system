@@ -25,11 +25,15 @@ def test_batch_cli_scoring(tmp_path: Path):
     assert set(["customerID", "churn_probability", "churn_prediction", "risk_tier"]).issubset(df_out.columns)
 
 
-def test_drift_monitoring_regimes():
-    report = run_drift_monitoring()
-    assert Path("artifacts/drift_report.json").exists()
+def test_drift_monitoring_regimes(tmp_path: Path):
+    drift_json = tmp_path / "drift_report.json"
+    drift_png = tmp_path / "drift_monitoring_simulation.png"
+    report = run_drift_monitoring(report_path=drift_json, plot_path=drift_png)
+    assert drift_json.exists()
+    assert drift_png.exists()
     regimes = {r["window_name"]: r for r in report["regimes"]}
     assert regimes["Regime 1: Nominal Holdout"]["overall_status"] == "NOMINAL"
     assert regimes["Regime 2: Price Inflation Shift"]["overall_status"] == "WARNING"
     assert regimes["Regime 3: Severe Acquisition Shift"]["overall_status"] == "CRITICAL_RETRAIN"
     assert regimes["Regime 3: Severe Acquisition Shift"]["retraining_triggered"] is True
+    assert "chi2_significant" in regimes["Regime 3: Severe Acquisition Shift"]["categorical_drift"]["Contract"]

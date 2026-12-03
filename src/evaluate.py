@@ -32,7 +32,10 @@ def run_evaluation(config_path: str | Path = "configs/config.yaml") -> dict[str,
     plots_dir = Path(cfg["artifacts"]["plots_dir"])
     plots_dir.mkdir(parents=True, exist_ok=True)
 
-    bundle = joblib.load(cfg["artifacts"]["joblib_bundle_path"])
+    bundle_path = Path(cfg["artifacts"]["joblib_bundle_path"])
+    bundle = joblib.load(bundle_path)
+    candidates_path = bundle_path.parent / "training_candidates.joblib"
+    eval_archive = joblib.load(candidates_path) if candidates_path.exists() else bundle
     val_df = pd.read_csv(processed_dir / "val.csv")
     test_df = pd.read_csv(processed_dir / "test.csv")
 
@@ -41,8 +44,8 @@ def run_evaluation(config_path: str | Path = "configs/config.yaml") -> dict[str,
     X_test = engineer_domain_features(test_df)
     y_test = test_df[TARGET_COL].to_numpy(dtype=int)
 
-    candidates: dict[str, Any] = bundle["candidate_models"]
-    val_summary: dict[str, Any] = bundle["val_summary"]
+    candidates: dict[str, Any] = eval_archive["candidate_models"]
+    val_summary: dict[str, Any] = eval_archive["val_summary"]
     champion_name: str = bundle["champion_name"]
     champion_thr: float = float(bundle["optimal_threshold"])
 
@@ -112,7 +115,7 @@ def run_evaluation(config_path: str | Path = "configs/config.yaml") -> dict[str,
         pr_auc = test_results[key]["at_0_50"]["pr_auc"]
         roc_auc = test_results[key]["at_0_50"]["roc_auc"]
         lw = 2.2 if key == champion_name else 1.5
-        axes[0].plot(rec, prec, color=color, linestyle=ls, linewidth=lw, label=f"{label} ({pr_auc:.3f})")
+        axes[0].plot(rec, prec, color=color, linestyle=ls, linewidth=lw, drawstyle="steps-post", label=f"{label} ({pr_auc:.3f})")
         axes[1].plot(fpr, tpr, color=color, linestyle=ls, linewidth=lw, label=f"{label} ({roc_auc:.3f})")
 
     axes[0].set_title("Precision-Recall Curve (Test Set, n=1,057)", fontweight="bold")
@@ -134,7 +137,7 @@ def run_evaluation(config_path: str | Path = "configs/config.yaml") -> dict[str,
     # --- Plot 2: Business Cost & Threshold Optimization Curve ---
     champ_val_probs = candidates[champion_name].predict_proba(X_val)[:, 1]
     champ_test_probs = test_probs_map[champion_name]
-    thresholds = np.linspace(0.05, 0.90, 86)
+    thresholds = np.linspace(0.05, 0.90, 171)
 
     val_sav_1k, test_sav_1k, test_prec, test_rec = [], [], [], []
     for t in thresholds:

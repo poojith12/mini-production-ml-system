@@ -5,13 +5,14 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
+from queue import Queue
 import socket
 import subprocess
 import sys
 import time
 from typing import Any
 
-import httpx
+import httpx2 as httpx
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -95,6 +96,8 @@ def run_benchmark(config_path: str | Path = "configs/config.yaml") -> dict[str, 
             "127.0.0.1",
             "--port",
             str(port),
+            "--workers",
+            "1",
             "--log-level",
             "warning",
         ],
@@ -135,21 +138,34 @@ def run_benchmark(config_path: str | Path = "configs/config.yaml") -> dict[str, 
                     lats.append((time.perf_counter() - t0) * 1000.0)
                 seq_results[backend] = summarize_latencies(lats, time.perf_counter() - t_start)
 
-            # 2. Concurrent 500 requests (8 worker threads)
+            # 2. Concurrent 500 requests (8 worker threads sharing 8 warm persistent keep-alive clients)
             conc_results: dict[str, Any] = {}
-            for backend in ("joblib", "onnx"):
-                def _worker(idx: int) -> float:
-                    body = {"subscriber": payload_pool[idx % len(payload_pool)], "backend": backend}
-                    t0 = time.perf_counter()
-                    with httpx.Client(base_url=base_url, timeout=10.0) as c_thr:
-                        resp = c_thr.post("/predict", json=body)
-                        resp.raise_for_status()
-                    return (time.perf_counter() - t0) * 1000.0
+            client_pool: Queue[httpx.Client] = Queue(maxsize=8)
+            for _ in range(8):
+                c_warm = httpx.Client(base_url=base_url, timeout=10.0)
+                c_warm.get("/health").raise_for_status()
+                client_pool.put(c_warm)
 
-                t_start = time.perf_counter()
-                with ThreadPoolExecutor(max_workers=8) as pool:
-                    lats = list(pool.map(_worker, range(500)))
-                conc_results[backend] = summarize_latencies(lats, time.perf_counter() - t_start)
+            try:
+                for backend in ("joblib", "onnx"):
+                    def _worker(idx: int) -> float:
+                        body = {"subscriber": payload_pool[idx % len(payload_pool)], "backend": backend}
+                        c_thr = client_pool.get()
+                        try:
+                            t0 = time.perf_counter()
+                            resp = c_thr.post("/predict", json=body)
+                            resp.raise_for_status()
+                            return (time.perf_counter() - t0) * 1000.0
+                        finally:
+                            client_pool.put(c_thr)
+
+                    t_start = time.perf_counter()
+                    with ThreadPoolExecutor(max_workers=8) as pool:
+                        lats = list(pool.map(_worker, range(500)))
+                    conc_results[backend] = summarize_latencies(lats, time.perf_counter() - t_start)
+            finally:
+                while not client_pool.empty():
+                    client_pool.get().close()
 
             # 3. 8-Scenario Robustness & Edge-Case Verification Suite
             base_sub = dict(payload_pool[0])
@@ -215,13 +231,18 @@ def run_benchmark(config_path: str | Path = "configs/config.yaml") -> dict[str, 
 
     batch_sizes = [1000, 10000, 50000]
     batch_throughput: dict[str, list[dict[str, Any]]] = {"joblib": [], "onnx": []}
+    for backend in ("joblib", "onnx"):
+        _ = svc.predict_dataframe(test_df.iloc[:500].copy(), backend=backend)
     for n_rows in batch_sizes:
         reps = int(np.ceil(n_rows / len(test_df)))
         big_df = pd.concat([test_df] * reps, ignore_index=True).iloc[:n_rows].copy()
         for backend in ("joblib", "onnx"):
-            t0 = time.perf_counter()
-            _ = svc.predict_dataframe(big_df, backend=backend)
-            elapsed = max(time.perf_counter() - t0, 1e-9)
+            run_times: list[float] = []
+            for _ in range(3):
+                t0 = time.perf_counter()
+                _ = svc.predict_dataframe(big_df, backend=backend)
+                run_times.append(max(time.perf_counter() - t0, 1e-9))
+            elapsed = float(np.median(run_times))
             batch_throughput[backend].append(
                 {
                     "rows": n_rows,
@@ -250,6 +271,7 @@ def run_benchmark(config_path: str | Path = "configs/config.yaml") -> dict[str, 
             h = b.get_height()
             axes[0].text(b.get_x() + b.get_width() / 2, h + 0.4, f"{h:.1f}", ha="center", va="bottom", fontsize=7)
     axes[0].axhline(float(cfg["slas"]["online_p95_latency_ms"]), color="#991b1b", linestyle="--", linewidth=1.3, label="Online p95 SLA (25 ms)")
+    axes[0].set_ylim(0, max(max(vals) for _, vals, _ in series) * 1.15)
     axes[0].set_xticks(x)
     axes[0].set_xticklabels(metric_labels)
     axes[0].set_ylabel("HTTP /predict Latency (ms)")
@@ -261,19 +283,20 @@ def run_benchmark(config_path: str | Path = "configs/config.yaml") -> dict[str, 
     wb = 0.34
     jb_rps = [r["records_per_sec"] for r in batch_throughput["joblib"]]
     ox_rps = [r["records_per_sec"] for r in batch_throughput["onnx"]]
+    max_rps = max(jb_rps + ox_rps)
     b1 = axes[1].bar(xb - wb / 2, jb_rps, width=wb, color="#1d4ed8", label="Joblib Pipeline", alpha=0.9)
     b2 = axes[1].bar(xb + wb / 2, ox_rps, width=wb, color="#0f766e", label="ONNX Runtime", alpha=0.9)
     for b in list(b1) + list(b2):
         h = b.get_height()
-        axes[1].text(b.get_x() + b.get_width() / 2, h + 1200, f"{h:,.0f}", ha="center", va="bottom", fontsize=7.5)
+        axes[1].text(b.get_x() + b.get_width() / 2, h + max_rps * 0.025, f"{h:,.0f}", ha="center", va="bottom", fontsize=7.5)
     axes[1].axhline(float(cfg["slas"]["min_batch_throughput_rps"]), color="#991b1b", linestyle="--", linewidth=1.3, label="Min Batch SLA (5k rec/s)")
-    axes[1].set_ylim(0, max(jb_rps + ox_rps) * 1.16)
+    axes[1].set_ylim(0, max_rps * 1.28)
     axes[1].set_xticks(xb)
     axes[1].set_xticklabels([f"{n:,} rows" for n in batch_sizes])
     axes[1].set_ylabel("Throughput (records / sec)")
     axes[1].set_title("Vectorized Batch CLI Scoring Throughput", fontweight="bold")
     axes[1].grid(axis="y", alpha=0.25)
-    axes[1].legend(loc="upper left", fontsize=8)
+    axes[1].legend(loc="upper left", fontsize=7.6, ncol=2)
 
     plt.tight_layout()
     plt.savefig(plots_dir / "latency_and_throughput_profile.png", dpi=300, bbox_inches="tight")

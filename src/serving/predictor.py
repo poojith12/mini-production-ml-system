@@ -16,6 +16,7 @@ from src.features import (
     ID_COL,
     MODEL_CATEGORICAL_COLS,
     MODEL_NUMERIC_COLS,
+    RAW_NUMERIC_COLS,
     engineer_domain_features,
 )
 
@@ -44,6 +45,12 @@ class ChurnPredictorService:
         if "empirical_save_rate" in raw_cost and "assumed_save_rate" not in raw_cost:
             raw_cost["assumed_save_rate"] = raw_cost.pop("empirical_save_rate")
         self.cost_matrix: dict[str, Any] = raw_cost
+        bayes_default = round(
+            float(raw_cost["retention_offer_cost"])
+            / (float(raw_cost.get("assumed_save_rate", 0.40)) * float(raw_cost["ltv_saved_on_retention"])),
+            4,
+        )
+        self.fallback_threshold: float = float(bundle.get("fallback_threshold", bayes_default))
         self.ref_stats: dict[str, Any] = bundle["training_reference_stats"]
 
         self.ort_session: ort.InferenceSession | None = None
@@ -66,8 +73,12 @@ class ChurnPredictorService:
         for idx in range(len(X_eng)):
             row = X_eng.iloc[idx]
             w: list[str] = []
-            if pd.isna(row["TotalCharges"]):
-                w.append("missing_total_charges_imputed")
+            for num_col in RAW_NUMERIC_COLS:
+                if pd.isna(row[num_col]):
+                    if num_col == "TotalCharges":
+                        w.append("missing_total_charges_imputed")
+                    else:
+                        w.append(f"missing_{num_col}_imputed")
             for col in ("tenure", "MonthlyCharges", "TotalCharges"):
                 val = row[col]
                 if pd.notna(val) and col in num_ref:
@@ -105,12 +116,12 @@ class ChurnPredictorService:
 
         return self.pipeline.predict_proba(X_eng)[:, 1].astype(np.float64)
 
-    def _classify_tier_and_action(self, prob: float, pred: int) -> tuple[str, str]:
+    def _classify_tier_and_action(self, prob: float, pred: int, threshold: float) -> tuple[str, str]:
         if pred == 0:
-            if prob >= self.optimal_threshold * 0.70:
+            if prob >= threshold * 0.70:
                 return "MEDIUM", "MONITOR_PASSIVELY_NO_OFFER"
             return "LOW", "NO_ACTION_RETAINED"
-        if prob >= max(0.75, self.optimal_threshold + 0.15):
+        if prob >= max(0.75, threshold + 0.15):
             return "HIGH", "TRIGGER_PRIORITY_RETENTION_OFFER_$50"
         return "MEDIUM", "TRIGGER_STANDARD_RETENTION_OFFER_$50"
 
@@ -138,10 +149,14 @@ class ChurnPredictorService:
             for w in warnings_per_row:
                 w.append(f"fallback_activated:{type(exc).__name__}")
 
+        active_threshold = self.fallback_threshold if fallback_used else self.optimal_threshold
         total_ms = (time.perf_counter() - t0) * 1000.0
         per_row_ms = total_ms / max(len(raw_df), 1)
         customer_ids = (
-            raw_df[ID_COL].astype(str).tolist()
+            [
+                f"ROW_{i}" if (pd.isna(v) or str(v).strip() == "") else str(v)
+                for i, v in enumerate(raw_df[ID_COL])
+            ]
             if ID_COL in raw_df.columns
             else [f"ROW_{i}" for i in range(len(raw_df))]
         )
@@ -149,8 +164,8 @@ class ChurnPredictorService:
         results: list[dict[str, Any]] = []
         for i in range(len(raw_df)):
             p = float(np.clip(probs[i], 0.0, 1.0))
-            pred = int(p >= self.optimal_threshold)
-            tier, action = self._classify_tier_and_action(p, pred)
+            pred = int(p >= active_threshold)
+            tier, action = self._classify_tier_and_action(p, pred, active_threshold)
             results.append(
                 {
                     "customer_id": customer_ids[i],
@@ -158,7 +173,7 @@ class ChurnPredictorService:
                     "churn_prediction": pred,
                     "risk_tier": tier,
                     "recommended_action": action,
-                    "threshold_used": self.optimal_threshold,
+                    "threshold_used": active_threshold,
                     "model_version": self.model_version,
                     "inference_backend": used_backend,
                     "fallback_used": fallback_used,
