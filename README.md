@@ -13,6 +13,7 @@ An end-to-end, leak-free production machine learning system for imbalanced telec
 mini-production-ml-system/
 ├── README.md
 ├── requirements.txt                # Pinned Python 3.11 dependencies
+├── pyproject.toml                  # Pytest pythonpath configuration
 ├── Dockerfile                      # Optional production container image
 ├── .github/workflows/ci.yml        # Automated CI data, training & test gates
 ├── configs/

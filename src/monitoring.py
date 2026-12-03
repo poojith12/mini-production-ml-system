@@ -200,32 +200,68 @@ def run_drift_monitoring(config_path: str | Path = "configs/config.yaml") -> dic
         evaluate_drift_window("Regime 3: Severe Acquisition Shift", train_eng, w_severe, bundle, mon_cfg),
     ]
 
-    # Plot PSI heatmap/bar chart across key monitored features
-    key_feats = ["tenure", "MonthlyCharges", "TotalCharges", "avg_monthly_charge", "Contract", "InternetService", "PaymentMethod"]
+    # Plot PSI bar chart (log-scale) across key raw, engineered, categorical & prediction features
+    key_feats = [
+        "tenure",
+        "MonthlyCharges",
+        "TotalCharges",
+        "avg_monthly_charge",
+        "charge_over_historical_diff",
+        "Contract",
+        "InternetService",
+        "PaymentMethod",
+    ]
+    display_names = [
+        "tenure",
+        "MonthlyCharges",
+        "TotalCharges",
+        "avg_monthly_charge",
+        "charge_over_hist_diff",
+        "Contract",
+        "InternetService",
+        "PaymentMethod",
+        "Predicted Prob",
+    ]
     x = np.arange(len(key_feats) + 1)
-    labels = key_feats + ["Predicted Prob"]
     width = 0.25
 
-    fig, ax = plt.subplots(figsize=(10.5, 4.3), dpi=300)
+    fig, ax = plt.subplots(figsize=(10.8, 4.3), dpi=300)
     colors = ["#0d9488", "#d97706", "#dc2626"]
     for i, reg in enumerate(regimes):
         vals = []
         for f in key_feats:
             if f in reg["numeric_drift"]:
-                vals.append(reg["numeric_drift"][f]["psi"])
+                vals.append(max(reg["numeric_drift"][f]["psi"], 1e-4))
             else:
-                vals.append(reg["categorical_drift"][f]["psi"])
-        vals.append(reg["prediction_drift"]["psi"])
-        ax.bar(x + (i - 1) * width, vals, width=width, color=colors[i], label=reg["window_name"], alpha=0.9)
+                vals.append(max(reg["categorical_drift"][f]["psi"], 1e-4))
+        vals.append(max(reg["prediction_drift"]["psi"], 1e-4))
+        bars = ax.bar(x + (i - 1) * width, vals, width=width, color=colors[i], label=reg["window_name"], alpha=0.9)
+        if i == 1:
+            # Annotate Regime 2 localized inflation spike on charge_over_historical_diff
+            idx_cd = key_feats.index("charge_over_historical_diff")
+            b_cd = bars[idx_cd]
+            h_cd = reg["numeric_drift"]["charge_over_historical_diff"]["psi"]
+            ax.text(
+                b_cd.get_x() + b_cd.get_width() / 2,
+                h_cd * 1.18,
+                f"{h_cd:.3f}",
+                ha="center",
+                va="bottom",
+                fontsize=7.5,
+                fontweight="bold",
+                color="#92400e",
+            )
 
+    ax.set_yscale("log")
+    ax.set_ylim(1e-4, 160.0)
     ax.axhline(float(mon_cfg["psi_warning_threshold"]), color="#f59e0b", linestyle="--", linewidth=1.3, label="PSI Warning (0.10)")
-    ax.axhline(float(mon_cfg["psi_critical_threshold"]), color="#991b1b", linestyle="-.", linewidth=1.5, label="PSI Critical / Retrain (0.20)")
+    ax.axhline(float(mon_cfg["psi_critical_threshold"]), color="#991b1b", linestyle="-.", linewidth=1.5, label="PSI Critical (0.20)")
     ax.set_xticks(x)
-    ax.set_xticklabels(labels, rotation=20, ha="right", fontsize=8.5)
-    ax.set_ylabel("Population Stability Index (PSI)")
-    ax.set_title("Operational Drift Monitoring: Feature & Prediction PSI Across Production Regimes", fontweight="bold")
-    ax.grid(axis="y", alpha=0.25)
-    ax.legend(loc="upper left", fontsize=8, ncol=2)
+    ax.set_xticklabels(display_names, rotation=20, ha="right", fontsize=8.3)
+    ax.set_ylabel("Population Stability Index (PSI, log scale)")
+    ax.set_title("Operational Drift Monitoring: Feature & Prediction PSI Across Regimes (Log Scale)", fontweight="bold")
+    ax.grid(axis="y", which="both", alpha=0.22)
+    ax.legend(loc="upper left", fontsize=7.8, ncol=2)
     plt.tight_layout()
     plt.savefig(plots_dir / "drift_monitoring_simulation.png", dpi=300, bbox_inches="tight")
     plt.close(fig)
