@@ -1,7 +1,7 @@
 """Shared deterministic feature definitions and leak-free preprocessing pipeline.
 
 Used identically across training, evaluation, batch CLI scoring, and online FastAPI
-inference to eliminate training-serving skew.
+inference to prevent feature-transformation drift between training and serving.
 """
 
 from __future__ import annotations
