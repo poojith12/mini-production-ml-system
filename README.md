@@ -19,7 +19,7 @@ mini-production-ml-system/
 ├── configs/
 │   └── config.yaml                 # Data splits, business cost matrix, SLAs & drift thresholds
 ├── data/
-│   ├── raw/                        # IBM Telco Customer Churn dataset (7,043 rows)
+│   ├── raw/                        # IBM Telco Customer Churn CSV (7,043 rows, IBM telco-customer-churn-on-icp4d)
 │   └── processed/                  # Stratified train/val/test splits + unseen batch sample
 ├── artifacts/
 │   ├── churn_model_bundle.joblib   # Production Champion bundle + fallback + ref stats (208.7 KB)
@@ -155,7 +155,7 @@ docker run --rm -p 8000:8000 telco-churn-api:1.0.0
 ## Empirical Results & Architecture Summary
 
 - **Consistent Feature Transformations (`src/features.py`):** Shared row-wise domain engineering module ensures identical feature transformations across training, evaluation, batch CLI scoring, and online FastAPI inference.
-- **Champion Model (Locked strictly on Validation PR-AUC = `0.6445`, `min_child_samples = 60`, `scale_pos_weight = 2.7691`, Cutoff = `0.55`):**
+- **Champion Model (`LGBMClassifier`, Locked on Validation PR-AUC = `0.6445`, Cutoff = `0.55`):** Configured with `n_estimators=220, learning_rate=0.04, max_depth=3, num_leaves=7, min_child_samples=60, subsample=0.85, colsample_bytree=0.85, reg_lambda=2.0, scale_pos_weight=2.7691, random_state=42` (selected on Validation over `(max_depth, num_leaves, min_child_samples) in {(3,7,40), (3,7,60), (4,12,50), (4,15,35)}`). No post-hoc probability calibration (Platt or isotonic) is applied to the cost-weighted boost scores; instead, operating cutoff `0.55` is selected directly on Validation expected net savings, whereas calibrated Bayes cutoff `0.3125` is reserved for the empirical-Bayes `HeuristicChurnRule` fallback.
   - Held-Out Test (`n = 1,057`, evaluated once with zero influence on selection): **PR-AUC = `0.6648`**, **ROC-AUC = `0.8377`**, **F1-Macro = `0.7330`**, **Recall@P60 = `0.6050`**, **Brier = `0.1624`**.
   - **Simulated Retention Value (`$14,500` / `$13,718 per 1k`):** Computed under an illustrative unit-economics model (`V_LTV = $400`, `C_offer = $50`, `η = 0.40` assumed save rate) vs. passive no-intervention (`$0`), treat-all (`-$7,890`), and unweighted LightGBM @ `0.50` (`$11,060`).
 - **ONNX Validation Parity (`n = 1,056`):** `p99 |Δp| = 9.01e-08`, `mean |Δp| = 1.06e-04`, isolated `float32` split-boundary `max |Δp| = 0.1068`, and **100.00% binary decision agreement (`1,056/1,056`)** at cutoff `0.55`.
@@ -170,6 +170,7 @@ docker run --rm -p 8000:8000 telco-churn-api:1.0.0
   - `HeuristicChurnRule` (empirical-Bayes `m`-estimate calibrated) activates reliably on primary failure using calibrated threshold `0.3125` (distinct from the weighted `0.55` score scale).
   - `src/monitoring.py` verifies both the 3 controlled regimes (`NOMINAL` -> `WARNING` [`BillDiff PSI = 0.2481`] -> `CRITICAL_RETRAIN` [`Pred PSI = 1.3523`]) and a 6-window simulated rolling stream (`W1`–`W6`, `n = 250`/window): progressive escalation `NOMINAL` (`W1`–`W2`) -> `WARNING` (`W3` `0.1691`, `W4` `0.5100`) -> `CRITICAL_RETRAIN` (`W5`–`W6`, plus simulated delayed-label PR-AUC drop `-0.2746` at `W6`).
 - **Methodological Scope & Limitations:**
-  - Dollar savings reflect simulated expected value under assumed intervention efficacy (`0.40`) rather than randomized A/B uplift measurements.
-  - Cross-sectional snapshot lacks event timestamps (justified stratified split; production warehouse pipelines must enforce point-in-time joins).
-  - HTTP/batch profiles reflect single-host macOS Apple Silicon measurements and simulated drift windows; live streaming infrastructure, automated retraining execution, and canary promotion are scoped as proposed architecture extensions.
+  - Single deterministic `70/15/15` stratified split (`random_state = 42`) without repeated k-fold cross-validation or bootstrap confidence intervals around test metrics (`n = 1,057`).
+  - Dollar savings reflect simulated expected value under assumed intervention efficacy (`0.40`) rather than randomized A/B uplift measurements, and the cross-sectional snapshot lacks event timestamps (production warehouse pipelines must enforce point-in-time joins).
+  - Local single-host multi-instance benchmarks distribute `8` persistent clients via client-side modulo port assignment (`client_id % n_instances`) across independent single-worker Uvicorn processes rather than a reverse proxy, L7 load balancer, or multi-node container cluster.
+  - Controlled drift regimes, 6-window rolling stream (`W1` to `W6`), and 30-day realized PR-AUC degradation are deterministic offline simulations; live streaming collectors, automated retraining execution, and canary promotion are scoped as proposed architecture extensions.
