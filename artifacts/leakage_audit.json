@@ -1,0 +1,71 @@
+{
+  "dataset_sha256": "16320c9c1ec72448db59aa0a26a0b95401046bef5d02fd3aeb906448e3055e91",
+  "total_rows": 7043,
+  "raw_columns": 21,
+  "blank_total_charges_count": 11,
+  "duplicate_customer_ids_removed": 0,
+  "global_churn_rate": 0.2653698707936959,
+  "splits": {
+    "train": {
+      "rows": 4930,
+      "churn_rate": 0.2653144016227181
+    },
+    "val": {
+      "rows": 1056,
+      "churn_rate": 0.26515151515151514
+    },
+    "test": {
+      "rows": 1057,
+      "churn_rate": 0.26584673604541154
+    }
+  },
+  "id_overlap_count": 0,
+  "leakage_checks": {
+    "zero_id_overlap_passed": true,
+    "stratification_max_delta": 0.000532334422693459,
+    "numeric_feature_names": [
+      "SeniorCitizen",
+      "tenure",
+      "MonthlyCharges",
+      "TotalCharges",
+      "avg_monthly_charge",
+      "charge_over_historical_diff",
+      "addon_service_count",
+      "is_auto_pay"
+    ],
+    "train_fitted_medians": [
+      0.0,
+      29.0,
+      70.575,
+      1389.2,
+      70.81,
+      0.0,
+      2.0,
+      0.0
+    ],
+    "global_medians_for_comparison": [
+      0.0,
+      29.0,
+      70.35,
+      1397.475,
+      70.3732,
+      0.0,
+      2.0,
+      0.0
+    ],
+    "train_fitted_robust_scales": [
+      1.0,
+      47.0,
+      54.55,
+      3455.8125,
+      54.402,
+      2.301,
+      3.0,
+      1.0
+    ],
+    "naive_tenure_sort_shift_check": {
+      "churn_rate_tenure_le_12m": 0.4744,
+      "churn_rate_tenure_gt_48m": 0.0951
+    }
+  }
+}

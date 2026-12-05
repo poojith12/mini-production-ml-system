@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+.git/
+data/
+tests/
+artifacts/plots/
+artifacts/batch_predictions.csv
+artifacts/training_candidates.joblib

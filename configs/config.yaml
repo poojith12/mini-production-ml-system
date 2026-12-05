@@ -1,0 +1,47 @@
+project:
+  name: "telco-churn-production-ml"
+  model_name: "telco_churn_classifier"
+  model_version: "1.0.0"
+  random_state: 42
+
+data:
+  dataset_url: "https://raw.githubusercontent.com/IBM/telco-customer-churn-on-icp4d/master/data/Telco-Customer-Churn.csv"
+  raw_path: "data/raw/Telco-Customer-Churn.csv"
+  processed_dir: "data/processed"
+  train_ratio: 0.70
+  val_ratio: 0.15
+  test_ratio: 0.15
+  sample_batch_size: 200
+
+business_cost:
+  ltv_saved_on_retention: 400.0
+  retention_offer_cost: 50.0
+  assumed_save_rate: 0.40  # Assumed illustrative intervention save rate (parameterized cost model)
+  # Simulated expected net savings per True Positive: 0.40 * 400 - 50 = +110.0
+  # Simulated expected net cost per False Positive: -50.0
+  # Theoretical Bayes threshold (calibrated scale): 50 / (0.40 * 400) = 0.3125
+
+slas:
+  online_p95_latency_ms: 25.0
+  online_p99_latency_ms: 50.0
+  max_error_rate_pct: 1.0
+  min_batch_throughput_rps: 5000.0
+
+monitoring:
+  psi_warning_threshold: 0.10
+  psi_critical_threshold: 0.20
+  ks_alpha: 0.01
+  chi2_alpha: 0.01
+  prediction_psi_critical: 0.20
+  retraining_trigger_min_critical_features: 2
+
+artifacts:
+  dir: "artifacts"
+  plots_dir: "artifacts/plots"
+  joblib_bundle_path: "artifacts/churn_model_bundle.joblib"
+  onnx_model_path: "artifacts/churn_model.onnx"
+  leakage_audit_path: "artifacts/leakage_audit.json"
+  evaluation_report_path: "artifacts/evaluation_report.json"
+  model_card_path: "artifacts/model_card_metadata.json"
+  benchmark_results_path: "artifacts/benchmark_results.json"
+  drift_report_path: "artifacts/drift_report.json"

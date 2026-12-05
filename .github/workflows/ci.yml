@@ -1,0 +1,32 @@
+name: ML Production CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  ml-pipeline-and-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run leak-free data pipeline
+        run: python -m src.data_pipeline
+      - name: Train models and verify ONNX parity
+        run: python -m src.train
+      - name: Evaluate on held-out test split
+        run: python -m src.evaluate
+      - name: Run drift monitoring simulation
+        run: python -m src.monitoring
+      - name: Run batch CLI smoke test
+        run: python -m src.serving.predict_batch --input data/processed/sample_batch_unseen.csv --output artifacts/batch_predictions.csv
+      - name: Run pytest suite
+        run: pytest tests/ -v
