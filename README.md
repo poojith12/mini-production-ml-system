@@ -40,7 +40,7 @@ mini-production-ml-system/
 │   ├── monitoring.py               # PSI, KS-test, Chi-Square & retraining trigger simulation
 │   └── serving/
 │       ├── schemas.py              # Pydantic v2 input/output contracts & validators
-│       ├── predictor.py            # Decoupled inference engine + 3-tier fallback logic
+│       ├── predictor.py            # Decoupled inference engine, risk tiers & heuristic fallback
 │       ├── app.py                  # FastAPI REST service (/health, /predict, /predict/batch, /metrics)
 │       ├── predict_batch.py        # Production vectorized batch scoring CLI
 │       └── benchmark.py            # Live Uvicorn HTTP + batch profiling & 8 edge-case tests
@@ -73,7 +73,7 @@ python -m src.train
 # Phase 2 (Eval): Evaluate all candidates on untouched Test set & generate plots
 python -m src.evaluate
 
-# Phase 4 (Drift): Run 3-regime PSI / KS / Chi-Square drift & retraining trigger simulation
+# Phase 4 (Drift): Run 3-regime & 6-window rolling PSI / KS / Chi-Square drift simulation
 python -m src.monitoring
 ```
 
@@ -157,17 +157,17 @@ docker run --rm -p 8000:8000 telco-churn-api:1.0.0
 - **Consistent Feature Transformations (`src/features.py`):** Shared row-wise domain engineering module ensures identical feature transformations across training, evaluation, batch CLI scoring, and online FastAPI inference.
 - **Champion Model (Locked strictly on Validation PR-AUC = `0.6445`, `min_child_samples = 60`, `scale_pos_weight = 2.7691`, Cutoff = `0.55`):**
   - Held-Out Test (`n = 1,057`, evaluated once with zero influence on selection): **PR-AUC = `0.6648`**, **ROC-AUC = `0.8377`**, **F1-Macro = `0.7330`**, **Recall@P60 = `0.6050`**, **Brier = `0.1624`**.
-  - **Simulated Retention Value (`$14,500` / `$13,718 per 1k`):** Computed under an illustrative unit-economics model ($V_{\text{LTV}}=\$400, C_{\text{offer}}=\$50, \eta=0.40$ assumed save rate) vs. passive no-intervention (`$0`), treat-all (`-$7,890`), and unweighted LightGBM @ `0.50` (`$11,060`).
+  - **Simulated Retention Value (`$14,500` / `$13,718 per 1k`):** Computed under an illustrative unit-economics model (`V_LTV = $400`, `C_offer = $50`, `η = 0.40` assumed save rate) vs. passive no-intervention (`$0`), treat-all (`-$7,890`), and unweighted LightGBM @ `0.50` (`$11,060`).
 - **ONNX Validation Parity (`n = 1,056`):** `p99 |Δp| = 9.01e-08`, `mean |Δp| = 1.06e-04`, isolated `float32` split-boundary `max |Δp| = 0.1068`, and **100.00% binary decision agreement (`1,056/1,056`)** at cutoff `0.55`.
 - **Empirical Serving Benchmarks (Persistent Keep-Alive Clients, Direct In-Process `p50 = 4.11 ms` ONNX / `7.31 ms` Joblib):**
   - **Sequential HTTP (500 reqs, 1 single-worker instance):** ONNX `p50 = 5.30 ms, p95 = 5.86 ms, p99 = 8.07 ms` (`183.4 req/s`) vs. Joblib `p50 = 8.80 ms, p95 = 9.16 ms, p99 = 9.38 ms` (`112.9 req/s`), well below the `25 ms` `p95` SLA.
   - **Horizontal Multi-Instance 8-Client Concurrency Scaling (504 reqs across 8 client processes distributed via client-side modulo port assignment across 1, 2, and 4 independent single-worker Uvicorn instances; no external load balancer in the local benchmark):**
-    - `1 Instance`: ONNX `p95 = 76.58 ms` (`174.8 req/s`, Little's Law $L = \lambda W = 7.91$); Joblib `p95 = 100.43 ms` (`115.7 req/s`) -> single-interpreter GIL/event-loop queueing exceeds the `25 ms` `p95` SLA.
-    - `2 Instances`: ONNX `p95 = 28.91 ms` (`352.1 req/s`, $L = 7.89$); Joblib `p95 = 44.55 ms` (`219.0 req/s`).
-    - `4 Instances`: ONNX **`p95 = 21.14 ms`** (`p99 = 49.42 ms`, **`538.9 req/s`**, `3.08x` over 1 instance); Joblib **`p95 = 24.47 ms`** (`367.5 req/s`) -> **both backends satisfy the `< 25 ms` `p95` SLA at 8-client load** (`p99` is reported transparently as tail latency; scaling across independent processes eliminates single-interpreter queueing).
-  - **Vectorized 50k Batch Scoring (3-Run Median):** `19,806 rec/s` (ONNX) / `19,170 rec/s` (Joblib) vs. `>5,000 rec/s` SLA.
+    - `1 Instance`: ONNX `p95 = 76.58 ms` (`174.8 req/s`, Little's Law `L = λW = 7.91`); Joblib `p95 = 100.43 ms` (`115.7 req/s`) -> observed per-process resource contention and queueing exceeds the `25 ms` `p95` SLA.
+    - `2 Instances`: ONNX `p95 = 28.91 ms` (`352.1 req/s`, `L = 7.89`); Joblib `p95 = 44.55 ms` (`219.0 req/s`).
+    - `4 Instances`: ONNX **`p95 = 21.14 ms`** (`p99 = 49.42 ms`, **`538.9 req/s`**, `3.08x` over 1 instance); Joblib **`p95 = 24.47 ms`** (`367.5 req/s`) -> **both backends satisfy the `< 25 ms` `p95` SLA at 8-client load** (`p99` is reported transparently as tail latency; scaling across independent OS processes relieves per-process contention and queueing; this black-box HTTP benchmark does not isolate the exact internal bottleneck).
+  - **Vectorized 50k Batch Engine Scoring (`predict_dataframe` in-memory, 3-Run Median):** `19,806 rec/s` (ONNX) / `19,170 rec/s` (Joblib) vs. `>5,000 rec/s` SLA.
 - **Fallback & Simulated Drift Regimes + Rolling Stream:**
-  - `HeuristicChurnRule` (empirical-Bayes $m$-estimate calibrated) activates reliably on primary failure using calibrated threshold `0.3125` (distinct from the weighted `0.55` score scale).
+  - `HeuristicChurnRule` (empirical-Bayes `m`-estimate calibrated) activates reliably on primary failure using calibrated threshold `0.3125` (distinct from the weighted `0.55` score scale).
   - `src/monitoring.py` verifies both the 3 controlled regimes (`NOMINAL` -> `WARNING` [`BillDiff PSI = 0.2481`] -> `CRITICAL_RETRAIN` [`Pred PSI = 1.3523`]) and a 6-window simulated rolling stream (`W1`–`W6`, `n = 250`/window): progressive escalation `NOMINAL` (`W1`–`W2`) -> `WARNING` (`W3` `0.1691`, `W4` `0.5100`) -> `CRITICAL_RETRAIN` (`W5`–`W6`, plus simulated delayed-label PR-AUC drop `-0.2746` at `W6`).
 - **Methodological Scope & Limitations:**
   - Dollar savings reflect simulated expected value under assumed intervention efficacy (`0.40`) rather than randomized A/B uplift measurements.

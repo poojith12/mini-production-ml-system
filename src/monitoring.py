@@ -16,7 +16,7 @@ from scipy.stats import chisquare, ks_2samp
 from sklearn.metrics import average_precision_score
 
 from src.data_pipeline import load_config
-from src.features import MODEL_CATEGORICAL_COLS, MODEL_NUMERIC_COLS, TARGET_COL, engineer_domain_features, strip_png_metadata
+from src.features import MODEL_CATEGORICAL_COLS, MODEL_NUMERIC_COLS, TARGET_COL, engineer_domain_features
 
 
 def compute_numeric_psi(
@@ -150,7 +150,7 @@ def evaluate_drift_window(
     overall_severity = (
         "CRITICAL_RETRAIN"
         if retrain_triggered
-        else ("WARNING" if (warning_features or critical_features) else "NOMINAL")
+        else ("WARNING" if (warning_features or critical_features or pred_status == "WARNING") else "NOMINAL")
     )
 
     return {
@@ -356,14 +356,16 @@ def run_drift_monitoring(
             b_cd = bars[idx_cd]
             h_cd = reg["numeric_drift"]["charge_over_historical_diff"]["psi"]
             ax.text(
-                b_cd.get_x() + b_cd.get_width() / 2 - 0.045,
-                h_cd * 1.32,
+                b_cd.get_x() + b_cd.get_width() / 2 - 0.11,
+                h_cd * 1.38,
                 f"{h_cd:.3f}",
                 ha="center",
                 va="bottom",
-                fontsize=7.0,
+                fontsize=6.6,
                 fontweight="bold",
                 color="#92400e",
+                bbox=dict(boxstyle="round,pad=0.10", facecolor="white", edgecolor="none", alpha=0.88),
+                zorder=5,
             )
 
     ax.set_yscale("log")
@@ -404,9 +406,8 @@ def run_drift_monitoring(
     ax_r.legend(loc="upper left", fontsize=7.0, ncol=2)
 
     plt.tight_layout()
-    plt.savefig(out_plot, dpi=300, bbox_inches="tight")
+    plt.savefig(out_plot, dpi=300, bbox_inches="tight", metadata={"Software": None})
     plt.close(fig)
-    strip_png_metadata(out_plot)
 
     report = {
         "thresholds": mon_cfg,

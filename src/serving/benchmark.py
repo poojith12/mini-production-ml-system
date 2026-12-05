@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 from src.data_pipeline import load_config
-from src.features import RAW_FEATURE_COLS, strip_png_metadata
+from src.features import RAW_FEATURE_COLS
 from src.serving.predictor import ChurnPredictorService
 
 _CLIENT_LOAD_SCRIPT = """
@@ -190,6 +190,81 @@ def _benchmark_instance_scaling(
     return out
 
 
+def render_benchmark_plot(results: dict[str, Any], cfg: dict[str, Any], perf_plot_path: Path) -> None:
+    """Render side-by-side HTTP p95 instance scaling and in-memory batch throughput charts."""
+    seq_results = results["sequential_http_500"]
+    instance_scaling = results["instance_scaling_8_clients"]
+    batch_throughput = results["batch_throughput"]
+    batch_sizes = [r["rows"] for r in batch_throughput["onnx"]]
+
+    plt.rcParams.update({"font.size": 9, "axes.edgecolor": "#334155", "axes.linewidth": 0.8})
+    fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.4), dpi=300)
+
+    stage_labels = ["Seq\n(1c / 1 inst)", "8c /\n1 Instance", "8c /\n2 Instances", "8c /\n4 Instances"]
+    x = np.arange(len(stage_labels))
+    w = 0.34
+    jb_p95 = [
+        seq_results["joblib"]["p95_ms"],
+        instance_scaling["1_instance"]["joblib"]["p95_ms"],
+        instance_scaling["2_instances"]["joblib"]["p95_ms"],
+        instance_scaling["4_instances"]["joblib"]["p95_ms"],
+    ]
+    ox_p95 = [
+        seq_results["onnx"]["p95_ms"],
+        instance_scaling["1_instance"]["onnx"]["p95_ms"],
+        instance_scaling["2_instances"]["onnx"]["p95_ms"],
+        instance_scaling["4_instances"]["onnx"]["p95_ms"],
+    ]
+    max_lat = max(jb_p95 + ox_p95)
+    sla_p95 = float(cfg["slas"]["online_p95_latency_ms"])
+    l_bars1 = axes[0].bar(x - w / 2, jb_p95, width=w, color="#1d4ed8", label="Joblib Pipeline (p95)", alpha=0.9, zorder=3)
+    l_bars2 = axes[0].bar(x + w / 2, ox_p95, width=w, color="#0d9488", label="ONNX Runtime (p95)", alpha=0.9, zorder=3)
+    axes[0].axhline(sla_p95, color="#991b1b", linestyle="--", linewidth=1.3, label="Online p95 SLA (25 ms)", zorder=2)
+    for b in list(l_bars1) + list(l_bars2):
+        h = b.get_height()
+        y_txt = 26.8 if 20.5 <= h < 25.0 else h + max_lat * 0.02
+        axes[0].text(
+            b.get_x() + b.get_width() / 2,
+            y_txt,
+            f"{h:.1f}",
+            ha="center",
+            va="bottom",
+            fontsize=7.5,
+            bbox=dict(boxstyle="round,pad=0.08", facecolor="white", edgecolor="none", alpha=0.90),
+            zorder=5,
+        )
+    axes[0].set_ylim(0, max_lat * 1.18)
+    axes[0].set_xticks(x)
+    axes[0].set_xticklabels(stage_labels)
+    axes[0].set_ylabel("HTTP /predict p95 Latency (ms)")
+    axes[0].set_title("Online p95 Latency Across Concurrency & Instance Count", fontweight="bold")
+    axes[0].grid(axis="y", alpha=0.25)
+    axes[0].legend(loc="upper right", fontsize=7.6)
+
+    xb = np.arange(len(batch_sizes))
+    wb = 0.34
+    jb_rps = [r["records_per_sec"] for r in batch_throughput["joblib"]]
+    ox_rps = [r["records_per_sec"] for r in batch_throughput["onnx"]]
+    max_rps = max(jb_rps + ox_rps)
+    b1 = axes[1].bar(xb - wb / 2, jb_rps, width=wb, color="#1d4ed8", label="Joblib Pipeline", alpha=0.9, zorder=3)
+    b2 = axes[1].bar(xb + wb / 2, ox_rps, width=wb, color="#0f766e", label="ONNX Runtime", alpha=0.9, zorder=3)
+    for b in list(b1) + list(b2):
+        h = b.get_height()
+        axes[1].text(b.get_x() + b.get_width() / 2, h + max_rps * 0.025, f"{h:,.0f}", ha="center", va="bottom", fontsize=7.5, zorder=5)
+    axes[1].axhline(float(cfg["slas"]["min_batch_throughput_rps"]), color="#991b1b", linestyle="--", linewidth=1.3, label="Min Batch SLA (5k rec/s)", zorder=2)
+    axes[1].set_ylim(0, max_rps * 1.28)
+    axes[1].set_xticks(xb)
+    axes[1].set_xticklabels([f"{n:,} rows" for n in batch_sizes])
+    axes[1].set_ylabel("Throughput (records / sec)")
+    axes[1].set_title("Vectorized Batch Engine Throughput (In-Memory)", fontweight="bold")
+    axes[1].grid(axis="y", alpha=0.25)
+    axes[1].legend(loc="upper left", fontsize=7.6, ncol=2)
+
+    plt.tight_layout()
+    plt.savefig(perf_plot_path, dpi=300, bbox_inches="tight", metadata={"Software": None})
+    plt.close(fig)
+
+
 def run_benchmark(config_path: str | Path = "configs/config.yaml") -> dict[str, Any]:
     cfg = load_config(config_path)
     processed_dir = Path(cfg["data"]["processed_dir"])
@@ -345,65 +420,6 @@ def run_benchmark(config_path: str | Path = "configs/config.yaml") -> dict[str, 
                 }
             )
 
-    # --- Plot: Multi-Instance p95 Scaling & Batch Throughput ---
-    plt.rcParams.update({"font.size": 9, "axes.edgecolor": "#334155", "axes.linewidth": 0.8})
-    fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.4), dpi=300)
-
-    stage_labels = ["Seq\n(1c / 1 inst)", "8c /\n1 Instance", "8c /\n2 Instances", "8c /\n4 Instances"]
-    x = np.arange(len(stage_labels))
-    w = 0.34
-    jb_p95 = [
-        seq_results["joblib"]["p95_ms"],
-        instance_scaling["1_instance"]["joblib"]["p95_ms"],
-        instance_scaling["2_instances"]["joblib"]["p95_ms"],
-        instance_scaling["4_instances"]["joblib"]["p95_ms"],
-    ]
-    ox_p95 = [
-        seq_results["onnx"]["p95_ms"],
-        instance_scaling["1_instance"]["onnx"]["p95_ms"],
-        instance_scaling["2_instances"]["onnx"]["p95_ms"],
-        instance_scaling["4_instances"]["onnx"]["p95_ms"],
-    ]
-    max_lat = max(jb_p95 + ox_p95)
-    l_bars1 = axes[0].bar(x - w / 2, jb_p95, width=w, color="#1d4ed8", label="Joblib Pipeline (p95)", alpha=0.9)
-    l_bars2 = axes[0].bar(x + w / 2, ox_p95, width=w, color="#0d9488", label="ONNX Runtime (p95)", alpha=0.9)
-    for b in list(l_bars1) + list(l_bars2):
-        h = b.get_height()
-        axes[0].text(b.get_x() + b.get_width() / 2, h + max_lat * 0.02, f"{h:.1f}", ha="center", va="bottom", fontsize=7.5)
-    axes[0].axhline(float(cfg["slas"]["online_p95_latency_ms"]), color="#991b1b", linestyle="--", linewidth=1.3, label="Online p95 SLA (25 ms)")
-    axes[0].set_ylim(0, max_lat * 1.18)
-    axes[0].set_xticks(x)
-    axes[0].set_xticklabels(stage_labels)
-    axes[0].set_ylabel("HTTP /predict p95 Latency (ms)")
-    axes[0].set_title("Online p95 Latency Across Concurrency & Instance Count", fontweight="bold")
-    axes[0].grid(axis="y", alpha=0.25)
-    axes[0].legend(loc="upper right", fontsize=7.6)
-
-    xb = np.arange(len(batch_sizes))
-    wb = 0.34
-    jb_rps = [r["records_per_sec"] for r in batch_throughput["joblib"]]
-    ox_rps = [r["records_per_sec"] for r in batch_throughput["onnx"]]
-    max_rps = max(jb_rps + ox_rps)
-    b1 = axes[1].bar(xb - wb / 2, jb_rps, width=wb, color="#1d4ed8", label="Joblib Pipeline", alpha=0.9)
-    b2 = axes[1].bar(xb + wb / 2, ox_rps, width=wb, color="#0f766e", label="ONNX Runtime", alpha=0.9)
-    for b in list(b1) + list(b2):
-        h = b.get_height()
-        axes[1].text(b.get_x() + b.get_width() / 2, h + max_rps * 0.025, f"{h:,.0f}", ha="center", va="bottom", fontsize=7.5)
-    axes[1].axhline(float(cfg["slas"]["min_batch_throughput_rps"]), color="#991b1b", linestyle="--", linewidth=1.3, label="Min Batch SLA (5k rec/s)")
-    axes[1].set_ylim(0, max_rps * 1.28)
-    axes[1].set_xticks(xb)
-    axes[1].set_xticklabels([f"{n:,} rows" for n in batch_sizes])
-    axes[1].set_ylabel("Throughput (records / sec)")
-    axes[1].set_title("Vectorized Batch CLI Scoring Throughput", fontweight="bold")
-    axes[1].grid(axis="y", alpha=0.25)
-    axes[1].legend(loc="upper left", fontsize=7.6, ncol=2)
-
-    plt.tight_layout()
-    perf_plot_path = plots_dir / "latency_and_throughput_profile.png"
-    plt.savefig(perf_plot_path, dpi=300, bbox_inches="tight")
-    plt.close(fig)
-    strip_png_metadata(perf_plot_path)
-
     results = {
         "sequential_http_500": seq_results,
         "concurrent_8_http_500": conc_results,
@@ -413,7 +429,11 @@ def run_benchmark(config_path: str | Path = "configs/config.yaml") -> dict[str, 
         "edge_cases": edge_case_results,
         "prometheus_sample_present": "churn_requests_total" in metrics_text,
     }
+    perf_plot_path = plots_dir / "latency_and_throughput_profile.png"
+    render_benchmark_plot(results, cfg, perf_plot_path)
     Path(cfg["artifacts"]["benchmark_results_path"]).write_text(json.dumps(results, indent=2), encoding="utf-8")
+
+    ox_rps = [r["records_per_sec"] for r in batch_throughput["onnx"]]
 
     print(
         f"Benchmark complete | Seq ONNX p95={seq_results['onnx']['p95_ms']}ms | "

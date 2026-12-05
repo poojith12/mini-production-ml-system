@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 import json
 import logging
 import os
+import threading
 import time
 from typing import Any
 
@@ -30,25 +31,37 @@ logger = logging.getLogger("churn_api")
 
 
 class RuntimeTelemetry:
-    """In-memory telemetry store for /health and Prometheus /metrics exposition."""
+    """Thread-safe in-memory telemetry store for /health and Prometheus /metrics exposition."""
 
     def __init__(self) -> None:
+        self._lock = threading.Lock()
         self.total_requests: int = 0
         self.total_errors: int = 0
         self.fallback_count: int = 0
         self.latencies_ms: deque[float] = deque(maxlen=2000)
 
     def record(self, latency_ms: float, fallback_used: bool, is_error: bool = False) -> None:
-        self.total_requests += 1
-        if is_error:
-            self.total_errors += 1
-        if fallback_used:
-            self.fallback_count += 1
-        self.latencies_ms.append(latency_ms)
+        with self._lock:
+            self.total_requests += 1
+            if is_error:
+                self.total_errors += 1
+            if fallback_used:
+                self.fallback_count += 1
+            self.latencies_ms.append(latency_ms)
 
     def record_error(self) -> None:
-        self.total_requests += 1
-        self.total_errors += 1
+        with self._lock:
+            self.total_requests += 1
+            self.total_errors += 1
+
+    def snapshot(self) -> tuple[int, int, int, list[float]]:
+        with self._lock:
+            return (
+                self.total_requests,
+                self.total_errors,
+                self.fallback_count,
+                list(self.latencies_ms),
+            )
 
 
 state: dict[str, Any] = {
@@ -108,6 +121,7 @@ def health() -> HealthResponse:
         tel.record_error()
         raise HTTPException(status_code=503, detail=f"Model artifact unavailable: {exc}") from exc
 
+    total_req, _, fallback_cnt, _ = tel.snapshot()
     return HealthResponse(
         status="ok",
         model_loaded=True,
@@ -116,8 +130,8 @@ def health() -> HealthResponse:
         model_version=svc.model_version,
         champion_name=svc.champion_name,
         optimal_threshold=svc.optimal_threshold,
-        total_requests=tel.total_requests,
-        fallback_count=tel.fallback_count,
+        total_requests=total_req,
+        fallback_count=fallback_cnt,
     )
 
 
@@ -201,7 +215,7 @@ def predict_batch(req: BatchPredictRequest) -> BatchPredictResponse:
 @app.get("/metrics")
 def prometheus_metrics() -> Response:
     tel: RuntimeTelemetry = state["telemetry"]
-    lats = list(tel.latencies_ms)
+    total_req, total_err, fallback_cnt, lats = tel.snapshot()
     p50 = float(np.percentile(lats, 50)) if lats else 0.0
     p95 = float(np.percentile(lats, 95)) if lats else 0.0
     p99 = float(np.percentile(lats, 99)) if lats else 0.0
@@ -209,13 +223,13 @@ def prometheus_metrics() -> Response:
     lines = [
         "# HELP churn_requests_total Total inference requests received",
         "# TYPE churn_requests_total counter",
-        f"churn_requests_total {tel.total_requests}",
+        f"churn_requests_total {total_req}",
         "# HELP churn_errors_total Total failed or validation-rejected (4xx/5xx) inference requests",
         "# TYPE churn_errors_total counter",
-        f"churn_errors_total {tel.total_errors}",
+        f"churn_errors_total {total_err}",
         "# HELP churn_fallback_total Total requests routed to heuristic fallback",
         "# TYPE churn_fallback_total counter",
-        f"churn_fallback_total {tel.fallback_count}",
+        f"churn_fallback_total {fallback_cnt}",
         "# HELP churn_latency_p50_ms 50th percentile request latency in milliseconds",
         "# TYPE churn_latency_p50_ms gauge",
         f"churn_latency_p50_ms {p50:.4f}",
