@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
-from queue import Queue
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Any
 
@@ -20,8 +19,40 @@ import numpy as np
 import pandas as pd
 
 from src.data_pipeline import load_config
-from src.features import RAW_FEATURE_COLS
+from src.features import RAW_FEATURE_COLS, strip_png_metadata
 from src.serving.predictor import ChurnPredictorService
+
+_CLIENT_WORKER_SCRIPT = """
+import json
+import sys
+import time
+import httpx2 as httpx
+
+bases = sys.argv[1].split(",")
+backend = sys.argv[2]
+n_reqs = int(sys.argv[3])
+start_at = float(sys.argv[4])
+worker_id = int(sys.argv[5])
+
+with open(sys.argv[6], "r", encoding="utf-8") as _f:
+    recs = json.load(_f)
+client = httpx.Client(base_url=bases[worker_id % len(bases)], timeout=15.0)
+try:
+    client.post("/predict", json={"subscriber": recs[worker_id % len(recs)], "backend": backend}).raise_for_status()
+    while time.time() < start_at:
+        time.sleep(0.002)
+    t_start = time.perf_counter()
+    lats = []
+    for i in range(n_reqs):
+        t0 = time.perf_counter()
+        client.post("/predict", json={"subscriber": recs[(worker_id * 13 + i) % len(recs)], "backend": backend}).raise_for_status()
+        lats.append((time.perf_counter() - t0) * 1000.0)
+    elapsed = time.perf_counter() - t_start
+finally:
+    client.close()
+
+print(json.dumps({"lats": lats, "elapsed": elapsed}))
+"""
 
 
 def find_free_port() -> int:
@@ -73,6 +104,90 @@ def make_payload_records(df: pd.DataFrame, limit: int = 100) -> list[dict[str, A
         }
         records.append(rec)
     return records
+
+
+def _benchmark_worker_scaling(
+    n_workers: int,
+    payload_pool: list[dict[str, Any]],
+    n_clients: int = 8,
+    reqs_per_client: int = 63,
+) -> dict[str, dict[str, float]]:
+    """Measure 8-client concurrent HTTP performance across 1, 2, or 4 Uvicorn worker processes."""
+    procs: list[subprocess.Popen[bytes]] = []
+    bases: list[str] = []
+    for _ in range(n_workers):
+        port = find_free_port()
+        bases.append(f"http://127.0.0.1:{port}")
+        procs.append(
+            subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "uvicorn",
+                    "src.serving.app:app",
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    str(port),
+                    "--workers",
+                    "1",
+                    "--log-level",
+                    "warning",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        )
+
+    out: dict[str, dict[str, float]] = {}
+    try:
+        for base_url in bases:
+            with httpx.Client(base_url=base_url, timeout=10.0) as c0:
+                for _ in range(60):
+                    try:
+                        if c0.get("/health").status_code == 200:
+                            break
+                    except httpx.RequestError:
+                        pass
+                    time.sleep(0.15)
+                else:
+                    raise RuntimeError(f"Worker at {base_url} failed to become healthy")
+                for i in range(10):
+                    b_name = "joblib" if i % 2 == 0 else "onnx"
+                    c0.post("/predict", json={"subscriber": payload_pool[i % len(payload_pool)], "backend": b_name}).raise_for_status()
+
+        with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8", delete=True) as tf:
+            json.dump(payload_pool[:100], tf)
+            tf.flush()
+            for backend in ("joblib", "onnx"):
+                start_at = time.time() + 1.0
+                children = [
+                    subprocess.Popen(
+                        [sys.executable, "-c", _CLIENT_WORKER_SCRIPT, ",".join(bases), backend, str(reqs_per_client), str(start_at), str(wid), tf.name],
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                    )
+                    for wid in range(n_clients)
+                ]
+                all_lats: list[float] = []
+                max_elapsed = 0.0
+                for ch in children:
+                    stdout_b, stderr_b = ch.communicate(timeout=30)
+                    if ch.returncode != 0:
+                        raise RuntimeError(f"Client worker failed ({backend}): {stderr_b.decode('utf-8', 'ignore')}")
+                    parsed = json.loads(stdout_b.decode("utf-8"))
+                    all_lats.extend(parsed["lats"])
+                    max_elapsed = max(max_elapsed, float(parsed["elapsed"]))
+                out[backend] = summarize_latencies(all_lats, max_elapsed)
+    finally:
+        for pr in procs:
+            pr.terminate()
+            try:
+                pr.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pr.kill()
+                pr.wait(timeout=5)
+    return out
 
 
 def run_benchmark(config_path: str | Path = "configs/config.yaml") -> dict[str, Any]:
@@ -138,36 +253,7 @@ def run_benchmark(config_path: str | Path = "configs/config.yaml") -> dict[str, 
                     lats.append((time.perf_counter() - t0) * 1000.0)
                 seq_results[backend] = summarize_latencies(lats, time.perf_counter() - t_start)
 
-            # 2. Concurrent 500 requests (8 worker threads sharing 8 warm persistent keep-alive clients)
-            conc_results: dict[str, Any] = {}
-            client_pool: Queue[httpx.Client] = Queue(maxsize=8)
-            for _ in range(8):
-                c_warm = httpx.Client(base_url=base_url, timeout=10.0)
-                c_warm.get("/health").raise_for_status()
-                client_pool.put(c_warm)
-
-            try:
-                for backend in ("joblib", "onnx"):
-                    def _worker(idx: int) -> float:
-                        body = {"subscriber": payload_pool[idx % len(payload_pool)], "backend": backend}
-                        c_thr = client_pool.get()
-                        try:
-                            t0 = time.perf_counter()
-                            resp = c_thr.post("/predict", json=body)
-                            resp.raise_for_status()
-                            return (time.perf_counter() - t0) * 1000.0
-                        finally:
-                            client_pool.put(c_thr)
-
-                    t_start = time.perf_counter()
-                    with ThreadPoolExecutor(max_workers=8) as pool:
-                        lats = list(pool.map(_worker, range(500)))
-                    conc_results[backend] = summarize_latencies(lats, time.perf_counter() - t_start)
-            finally:
-                while not client_pool.empty():
-                    client_pool.get().close()
-
-            # 3. 8-Scenario Robustness & Edge-Case Verification Suite
+            # 2. 8-Scenario Robustness & Edge-Case Verification Suite
             base_sub = dict(payload_pool[0])
             edge_cases_spec = [
                 ("Missing TotalCharges (None)", {"subscriber": {**base_sub, "TotalCharges": None}}, False, 200),
@@ -212,6 +298,14 @@ def run_benchmark(config_path: str | Path = "configs/config.yaml") -> dict[str, 
             proc.kill()
             proc.wait(timeout=5)
 
+    # 3. Multi-Worker Concurrency Scaling (8 independent client processes across 1, 2, 4 workers)
+    worker_scaling = {
+        "1_worker": _benchmark_worker_scaling(1, payload_pool),
+        "2_workers": _benchmark_worker_scaling(2, payload_pool),
+        "4_workers": _benchmark_worker_scaling(4, payload_pool),
+    }
+    conc_results = worker_scaling["1_worker"]
+
     # 4. Direct In-Process Engine Ablation (1-row pure compute) & Vectorized Batch Throughput
     svc = ChurnPredictorService(
         joblib_path=cfg["artifacts"]["joblib_bundle_path"],
@@ -251,33 +345,39 @@ def run_benchmark(config_path: str | Path = "configs/config.yaml") -> dict[str, 
                 }
             )
 
-    # --- Plot: Latency Percentiles & Batch Throughput ---
+    # --- Plot: Multi-Worker p95 Scaling & Batch Throughput ---
     plt.rcParams.update({"font.size": 9, "axes.edgecolor": "#334155", "axes.linewidth": 0.8})
     fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.4), dpi=300)
 
-    metrics_keys = ["p50_ms", "p95_ms", "p99_ms"]
-    metric_labels = ["p50", "p95", "p99"]
-    x = np.arange(len(metric_labels))
-    w = 0.20
-    series = [
-        ("Seq Joblib", [seq_results["joblib"][k] for k in metrics_keys], "#2563eb"),
-        ("Seq ONNX", [seq_results["onnx"][k] for k in metrics_keys], "#0d9488"),
-        ("Conc(8) Joblib", [conc_results["joblib"][k] for k in metrics_keys], "#f59e0b"),
-        ("Conc(8) ONNX", [conc_results["onnx"][k] for k in metrics_keys], "#dc2626"),
+    stage_labels = ["Seq\n(1c / 1w)", "8c /\n1 Worker", "8c /\n2 Workers", "8c /\n4 Workers"]
+    x = np.arange(len(stage_labels))
+    w = 0.34
+    jb_p95 = [
+        seq_results["joblib"]["p95_ms"],
+        worker_scaling["1_worker"]["joblib"]["p95_ms"],
+        worker_scaling["2_workers"]["joblib"]["p95_ms"],
+        worker_scaling["4_workers"]["joblib"]["p95_ms"],
     ]
-    for i, (lbl, vals, col) in enumerate(series):
-        bars = axes[0].bar(x + (i - 1.5) * w, vals, width=w, color=col, label=lbl, alpha=0.9)
-        for b in bars:
-            h = b.get_height()
-            axes[0].text(b.get_x() + b.get_width() / 2, h + 0.4, f"{h:.1f}", ha="center", va="bottom", fontsize=7)
+    ox_p95 = [
+        seq_results["onnx"]["p95_ms"],
+        worker_scaling["1_worker"]["onnx"]["p95_ms"],
+        worker_scaling["2_workers"]["onnx"]["p95_ms"],
+        worker_scaling["4_workers"]["onnx"]["p95_ms"],
+    ]
+    max_lat = max(jb_p95 + ox_p95)
+    l_bars1 = axes[0].bar(x - w / 2, jb_p95, width=w, color="#1d4ed8", label="Joblib Pipeline (p95)", alpha=0.9)
+    l_bars2 = axes[0].bar(x + w / 2, ox_p95, width=w, color="#0d9488", label="ONNX Runtime (p95)", alpha=0.9)
+    for b in list(l_bars1) + list(l_bars2):
+        h = b.get_height()
+        axes[0].text(b.get_x() + b.get_width() / 2, h + max_lat * 0.02, f"{h:.1f}", ha="center", va="bottom", fontsize=7.5)
     axes[0].axhline(float(cfg["slas"]["online_p95_latency_ms"]), color="#991b1b", linestyle="--", linewidth=1.3, label="Online p95 SLA (25 ms)")
-    axes[0].set_ylim(0, max(max(vals) for _, vals, _ in series) * 1.15)
+    axes[0].set_ylim(0, max_lat * 1.18)
     axes[0].set_xticks(x)
-    axes[0].set_xticklabels(metric_labels)
-    axes[0].set_ylabel("HTTP /predict Latency (ms)")
-    axes[0].set_title("Online FastAPI Latency Percentiles (500 Requests Each)", fontweight="bold")
+    axes[0].set_xticklabels(stage_labels)
+    axes[0].set_ylabel("HTTP /predict p95 Latency (ms)")
+    axes[0].set_title("Online p95 Latency Across Concurrency & Worker Count", fontweight="bold")
     axes[0].grid(axis="y", alpha=0.25)
-    axes[0].legend(loc="upper left", fontsize=7.5)
+    axes[0].legend(loc="upper right", fontsize=7.6)
 
     xb = np.arange(len(batch_sizes))
     wb = 0.34
@@ -299,12 +399,15 @@ def run_benchmark(config_path: str | Path = "configs/config.yaml") -> dict[str, 
     axes[1].legend(loc="upper left", fontsize=7.6, ncol=2)
 
     plt.tight_layout()
-    plt.savefig(plots_dir / "latency_and_throughput_profile.png", dpi=300, bbox_inches="tight")
+    perf_plot_path = plots_dir / "latency_and_throughput_profile.png"
+    plt.savefig(perf_plot_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
+    strip_png_metadata(perf_plot_path)
 
     results = {
         "sequential_http_500": seq_results,
         "concurrent_8_http_500": conc_results,
+        "worker_scaling_8_clients": worker_scaling,
         "direct_inprocess_p50_ms": direct_single,
         "batch_throughput": batch_throughput,
         "edge_cases": edge_case_results,
@@ -313,9 +416,11 @@ def run_benchmark(config_path: str | Path = "configs/config.yaml") -> dict[str, 
     Path(cfg["artifacts"]["benchmark_results_path"]).write_text(json.dumps(results, indent=2), encoding="utf-8")
 
     print(
-        f"Benchmark complete | Seq Joblib p95={seq_results['joblib']['p95_ms']}ms | "
-        f"Seq ONNX p95={seq_results['onnx']['p95_ms']}ms | "
-        f"Batch 50k Joblib={jb_rps[-1]:,.0f} rec/s | ONNX={ox_rps[-1]:,.0f} rec/s | "
+        f"Benchmark complete | Seq ONNX p95={seq_results['onnx']['p95_ms']}ms | "
+        f"Conc(8c) ONNX p95: 1w={worker_scaling['1_worker']['onnx']['p95_ms']}ms, "
+        f"2w={worker_scaling['2_workers']['onnx']['p95_ms']}ms, "
+        f"4w={worker_scaling['4_workers']['onnx']['p95_ms']}ms | "
+        f"Batch 50k ONNX={ox_rps[-1]:,.0f} rec/s | "
         f"Edge cases passed={sum(e['passed'] for e in edge_case_results)}/{len(edge_case_results)}"
     )
     return results

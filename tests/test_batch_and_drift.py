@@ -37,3 +37,12 @@ def test_drift_monitoring_regimes(tmp_path: Path):
     assert regimes["Regime 3: Severe Acquisition Shift"]["overall_status"] == "CRITICAL_RETRAIN"
     assert regimes["Regime 3: Severe Acquisition Shift"]["retraining_triggered"] is True
     assert "chi2_significant" in regimes["Regime 3: Severe Acquisition Shift"]["categorical_drift"]["Contract"]
+
+    stream = {w["window_id"]: w for w in report["rolling_stream"]}
+    assert len(stream) == 6
+    assert stream["W1"]["overall_status"] == "NOMINAL"
+    assert stream["W3"]["overall_status"] == "WARNING"
+    assert stream["W4"]["overall_status"] == "WARNING"
+    assert stream["W5"]["retraining_triggered"] is True
+    assert stream["W6"]["retraining_triggered"] is True
+    assert stream["W6"]["delayed_kpi_alert"] is True

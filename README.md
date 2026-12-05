@@ -137,7 +137,7 @@ python -m src.serving.predict_batch \
 
 ### 5. Empirical Benchmarking & Unit Tests
 ```bash
-# Run live Uvicorn HTTP profiling (500 seq + 500 concurrent), batch scaling & 8 edge-case tests
+# Run live Uvicorn HTTP profiling (seq + 1/2/4-worker 8-client scaling), batch & 8 edge-case tests
 python -m src.serving.benchmark
 
 # Run full pytest suite
@@ -154,18 +154,22 @@ docker run --rm -p 8000:8000 telco-churn-api:1.0.0
 
 ## Empirical Results & Architecture Summary
 
-- **Champion Model (Locked on Validation PR-AUC = `0.6445`, `min_child_samples = 60`, `scale_pos_weight = 2.7691`, Cutoff = `0.55`):**
-  - Held-Out Test (`n = 1,057`): **PR-AUC = `0.6648`**, **ROC-AUC = `0.8377`**, **F1-Macro = `0.7330`**, **Recall@P60 = `0.6050`**, **Brier = `0.1624`**.
-  - **Simulated Retention Value (`$14,500` / `$13,718 per 1k`):** Computed under an *illustrative assumed unit-economics model* ($V_{\text{LTV}}=\$400, C_{\text{offer}}=\$50, \eta=0.40$ assumed save rate) vs. passive no-intervention (`$0`), treat-all (`-$7,890`), and unweighted LightGBM @ `0.50` (`$11,060`).
+- **Consistent Feature Transformations (`src/features.py`):** Shared row-wise domain engineering module ensures identical feature transformations across training, evaluation, batch CLI scoring, and online FastAPI inference.
+- **Champion Model (Locked strictly on Validation PR-AUC = `0.6445`, `min_child_samples = 60`, `scale_pos_weight = 2.7691`, Cutoff = `0.55`):**
+  - Held-Out Test (`n = 1,057`, evaluated once with zero influence on selection): **PR-AUC = `0.6648`**, **ROC-AUC = `0.8377`**, **F1-Macro = `0.7330`**, **Recall@P60 = `0.6050`**, **Brier = `0.1624`**.
+  - **Simulated Retention Value (`$14,500` / `$13,718 per 1k`):** Computed under an illustrative unit-economics model ($V_{\text{LTV}}=\$400, C_{\text{offer}}=\$50, \eta=0.40$ assumed save rate) vs. passive no-intervention (`$0`), treat-all (`-$7,890`), and unweighted LightGBM @ `0.50` (`$11,060`).
 - **ONNX Validation Parity (`n = 1,056`):** `p99 |Δp| = 9.01e-08`, `mean |Δp| = 1.06e-04`, isolated `float32` split-boundary `max |Δp| = 0.1068`, and **100.00% binary decision agreement (`1,056/1,056`)** at cutoff `0.55`.
-- **Empirical Serving Benchmarks (`--workers 1`, warm keep-alive connections):**
-  - **Sequential HTTP (500 reqs):** ONNX `p50 = 5.21 ms, p95 = 5.63 ms, p99 = 6.01 ms` (`189.7 req/s`) vs. Joblib `p50 = 8.61 ms, p95 = 9.48 ms, p99 = 10.80 ms` (`113.9 req/s`) — both well below the `25 ms` sequential p95 SLA.
-  - **8-Thread Concurrent HTTP (500 reqs, single worker):** ONNX `mean = 39.49 ms, p95 = 53.59 ms` (`201.9 req/s`, Little's Law $L = \lambda W = 7.97$ average concurrent requests); Joblib `mean = 66.69 ms, p95 = 96.91 ms` (`119.6 req/s`, $L = 7.97$), demonstrating single-worker queueing saturation and motivating multi-worker / HPA scaling.
-  - **Vectorized 50k Batch Scoring:** `19,806 rec/s` (ONNX) / `19,449 rec/s` (Joblib) vs. `>5,000 rec/s` SLA.
-- **Fallback & Drift Regimes:**
-  - `HeuristicChurnRule` (empirical-Bayes $m$-estimate calibrated) activates seamlessly on primary failure using calibrated threshold `0.3125` (distinct from the weighted `0.55` score scale).
-  - `src/monitoring.py` verifies `NOMINAL` (holdout) → `WARNING` (`charge_over_historical_diff` PSI = `0.2481`, `0.0103` pred PSI) → `CRITICAL_RETRAIN` (9 critical features, `1.3523` pred PSI).
+- **Empirical Serving Benchmarks (Persistent Keep-Alive Clients, Direct In-Process `p50 = 4.11 ms` ONNX):**
+  - **Sequential HTTP (500 reqs, 1 worker):** ONNX `p50 = 5.43 ms, p95 = 6.65 ms, p99 = 7.95 ms` (`176.9 req/s`) vs. Joblib `p50 = 8.77 ms, p95 = 9.14 ms, p99 = 9.34 ms` (`113.3 req/s`), well below the `25 ms` p95 SLA.
+  - **Multi-Worker 8-Client Concurrency Scaling (504 reqs across 8 client processes):**
+    - `1 Worker`: ONNX `p95 = 59.87 ms` (`192.4 req/s`, Little's Law $L = \lambda W = 7.92$); Joblib `p95 = 98.29 ms` (`117.0 req/s`) -> single-worker queueing exceeds `25 ms` SLA.
+    - `2 Workers`: ONNX `p95 = 27.73 ms` (`341.4 req/s`, `L = 7.88`); Joblib `p95 = 45.20 ms` (`211.5 req/s`).
+    - `4 Workers`: ONNX **`p95 = 17.02 ms`** (`p99 = 32.32 ms < 50 ms`, **`557.0 req/s`**, `2.89x` over 1 worker); Joblib **`p95 = 24.27 ms`** (`355.6 req/s`) -> **both backends satisfy `< 25 ms` p95 SLA at 8-client load**.
+  - **Vectorized 50k Batch Scoring (3-Run Median):** `19,864 rec/s` (ONNX) / `19,675 rec/s` (Joblib) vs. `>5,000 rec/s` SLA.
+- **Fallback & Simulated Drift Regimes + Rolling Stream:**
+  - `HeuristicChurnRule` (empirical-Bayes $m$-estimate calibrated) activates reliably on primary failure using calibrated threshold `0.3125` (distinct from the weighted `0.55` score scale).
+  - `src/monitoring.py` verifies both the 3 controlled regimes (`NOMINAL` -> `WARNING` [`BillDiff PSI = 0.2481`] -> `CRITICAL_RETRAIN` [`Pred PSI = 1.3523`]) and a 6-window simulated rolling stream (`W1`–`W6`, `n = 250`/window): progressive escalation `NOMINAL` (`W1`–`W2`) -> `WARNING` (`W3` `0.1691`, `W4` `0.5100`) -> `CRITICAL_RETRAIN` (`W5`–`W6`, plus simulated delayed-label PR-AUC drop `-0.2746` at `W6`).
 - **Methodological Scope & Limitations:**
   - Dollar savings reflect simulated expected value under assumed intervention efficacy (`0.40`) rather than randomized A/B uplift measurements.
   - Cross-sectional snapshot lacks event timestamps (justified stratified split; production warehouse pipelines must enforce point-in-time joins).
-  - HTTP/batch profiles reflect single-host macOS Apple Silicon measurements; automated retraining/canary promotion are scoped as proposed blueprint extensions.
+  - HTTP/batch profiles reflect single-host macOS Apple Silicon measurements and simulated drift windows; live streaming infrastructure, automated retraining execution, and canary promotion are scoped as proposed architecture extensions.

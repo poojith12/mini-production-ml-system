@@ -13,9 +13,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from scipy.stats import chisquare, ks_2samp
+from sklearn.metrics import average_precision_score
 
 from src.data_pipeline import load_config
-from src.features import MODEL_CATEGORICAL_COLS, MODEL_NUMERIC_COLS, engineer_domain_features
+from src.features import MODEL_CATEGORICAL_COLS, MODEL_NUMERIC_COLS, TARGET_COL, engineer_domain_features, strip_png_metadata
 
 
 def compute_numeric_psi(
@@ -171,6 +172,96 @@ def evaluate_drift_window(
     }
 
 
+def evaluate_rolling_stream(
+    train_eng: pd.DataFrame,
+    test_df: pd.DataFrame,
+    bundle: dict[str, Any],
+    mon_cfg: dict[str, Any],
+    seed: int = 42,
+    ref_pr_auc: float = 0.6648,
+) -> list[dict[str, Any]]:
+    """Simulate a 6-window longitudinal scoring stream (n=250/window) with progressive shift and delayed KPIs."""
+    rng = np.random.default_rng(seed + 100)
+    win_size = 250
+    pipe = bundle["champion_pipeline"]
+    stream_results: list[dict[str, Any]] = []
+
+    def _sample_window(step_idx: int) -> pd.DataFrame:
+        idx = rng.choice(len(test_df), size=win_size, replace=False)
+        return test_df.iloc[idx].reset_index(drop=True).copy()
+
+    def _apply_acq_shift(df_in: pd.DataFrame, frac: float = 0.65) -> pd.DataFrame:
+        out = df_in.copy()
+        out["tenure"] = np.clip(rng.integers(1, 13, size=len(out)), 0, 120)
+        out["MonthlyCharges"] = pd.to_numeric(out["MonthlyCharges"]) * 1.38
+        out["TotalCharges"] = out["tenure"] * out["MonthlyCharges"]
+        mask = rng.random(len(out)) < frac
+        out.loc[mask, "Contract"] = "Month-to-month"
+        out.loc[mask, "InternetService"] = "Fiber optic"
+        out.loc[mask, "PaymentMethod"] = "Electronic check"
+        return out
+
+    w1 = _sample_window(1)
+    w2 = _sample_window(2)
+
+    # W3: Progressive mild tariff creep (16% receive +12% MonthlyCharges -> soft WARNING)
+    w3 = _sample_window(3)
+    m3 = rng.random(len(w3)) < 0.16
+    w3.loc[m3, "MonthlyCharges"] = pd.to_numeric(w3.loc[m3, "MonthlyCharges"]) * 1.12
+
+    # W4: Broad tariff inflation (35% receive +20% MonthlyCharges -> single-feature CRITICAL, window WARNING)
+    w4 = _sample_window(4)
+    m4 = rng.random(len(w4)) < 0.35
+    w4.loc[m4, "MonthlyCharges"] = pd.to_numeric(w4.loc[m4, "MonthlyCharges"]) * 1.20
+
+    # W5: Acquisition cohort shift -> multi-feature & prediction CRITICAL_RETRAIN
+    w5 = _apply_acq_shift(_sample_window(5), frac=0.65)
+
+    # W6: Sustained shift + simulated delayed 30-day outcome concept drift
+    w6 = _apply_acq_shift(_sample_window(6), frac=0.65)
+
+    specs = [
+        ("W1 (Nominal Baseline)", "Baseline Holdout Batch", w1, False),
+        ("W2 (Nominal Steady)", "Steady Production Batch", w2, False),
+        ("W3 (Tariff Creep)", "16% +12% Monthly Tariff", w3, False),
+        ("W4 (Tariff Inflation)", "35% +20% Monthly Tariff", w4, False),
+        ("W5 (Cohort Shift)", "65% Short-Tenure Fiber Wave", w5, False),
+        ("W6 (Concept Drift)", "Shift + Delayed Label Drift", w6, True),
+    ]
+
+    for win_name, regime_desc, w_df, inject_concept_drift in specs:
+        diag = evaluate_drift_window(win_name, train_eng, w_df, bundle, mon_cfg)
+        probs = pipe.predict_proba(engineer_domain_features(w_df))[:, 1]
+        y_realized = w_df[TARGET_COL].to_numpy(dtype=int).copy()
+        if inject_concept_drift:
+            # Simulate unmodeled competitor promo causing churn among mid/low-risk accounts
+            promo_mask = (probs < 0.55) & (rng.random(len(w_df)) < 0.30)
+            y_realized[promo_mask] = 1
+        realized_pr_auc = round(float(average_precision_score(y_realized, probs)), 4)
+        pr_auc_drop = round(ref_pr_auc - realized_pr_auc, 4)
+        delayed_kpi_alert = bool(realized_pr_auc < ref_pr_auc * 0.95)
+        stream_results.append(
+            {
+                "window_id": win_name.split()[0],
+                "window_name": win_name,
+                "description": regime_desc,
+                "rows": int(len(w_df)),
+                "overall_status": diag["overall_status"],
+                "retraining_triggered": diag["retraining_triggered"],
+                "bill_diff_psi": diag["numeric_drift"]["charge_over_historical_diff"]["psi"],
+                "tenure_psi": diag["numeric_drift"]["tenure"]["psi"],
+                "monthly_psi": diag["numeric_drift"]["MonthlyCharges"]["psi"],
+                "pred_psi": diag["prediction_drift"]["psi"],
+                "critical_feature_count": diag["critical_feature_count"],
+                "warning_feature_count": len(diag["warning_features"]),
+                "simulated_realized_pr_auc": realized_pr_auc,
+                "pr_auc_delta_vs_ref": round(-pr_auc_drop, 4),
+                "delayed_kpi_alert": delayed_kpi_alert,
+            }
+        )
+    return stream_results
+
+
 def run_drift_monitoring(
     config_path: str | Path = "configs/config.yaml",
     report_path: str | Path | None = None,
@@ -215,8 +306,15 @@ def run_drift_monitoring(
         evaluate_drift_window("Regime 2: Price Inflation Shift", train_eng, w_moderate, bundle, mon_cfg),
         evaluate_drift_window("Regime 3: Severe Acquisition Shift", train_eng, w_severe, bundle, mon_cfg),
     ]
+    rolling_stream = evaluate_rolling_stream(
+        train_eng=train_eng,
+        test_df=test_df,
+        bundle=bundle,
+        mon_cfg=mon_cfg,
+        seed=int(cfg["project"]["random_state"]),
+    )
 
-    # Plot PSI bar chart (log-scale) across key raw, engineered, categorical & prediction features
+    # Dual-panel plot: (Left) 3 Controlled Regimes Log-PSI, (Right) 6-Window Simulated Rolling Stream
     key_feats = [
         "tenure",
         "MonthlyCharges",
@@ -241,7 +339,8 @@ def run_drift_monitoring(
     x = np.arange(len(key_feats) + 1)
     width = 0.25
 
-    fig, ax = plt.subplots(figsize=(10.8, 4.3), dpi=300)
+    fig, axes = plt.subplots(1, 2, figsize=(12.2, 4.35), dpi=300, gridspec_kw={"width_ratios": [1.18, 1.0]})
+    ax = axes[0]
     colors = ["#0d9488", "#d97706", "#dc2626"]
     for i, reg in enumerate(regimes):
         vals = []
@@ -253,7 +352,6 @@ def run_drift_monitoring(
         vals.append(max(reg["prediction_drift"]["psi"], 1e-4))
         bars = ax.bar(x + (i - 1) * width, vals, width=width, color=colors[i], label=reg["window_name"], alpha=0.9)
         if i == 1:
-            # Annotate Regime 2 localized inflation spike on charge_over_historical_diff
             idx_cd = key_feats.index("charge_over_historical_diff")
             b_cd = bars[idx_cd]
             h_cd = reg["numeric_drift"]["charge_over_historical_diff"]["psi"]
@@ -270,21 +368,50 @@ def run_drift_monitoring(
 
     ax.set_yscale("log")
     ax.set_ylim(1e-4, 160.0)
-    ax.axhline(float(mon_cfg["psi_warning_threshold"]), color="#f59e0b", linestyle="--", linewidth=1.3, label="PSI Warning (0.10)")
-    ax.axhline(float(mon_cfg["psi_critical_threshold"]), color="#991b1b", linestyle="-.", linewidth=1.5, label="PSI Critical (0.20)")
+    ax.axhline(float(mon_cfg["psi_warning_threshold"]), color="#f59e0b", linestyle="--", linewidth=1.2, label="PSI Warning (0.10)")
+    ax.axhline(float(mon_cfg["psi_critical_threshold"]), color="#991b1b", linestyle="-.", linewidth=1.4, label="PSI Critical (0.20)")
     ax.set_xticks(x)
-    ax.set_xticklabels(display_names, rotation=20, ha="right", fontsize=8.3)
+    ax.set_xticklabels(display_names, rotation=24, ha="right", fontsize=7.6)
     ax.set_ylabel("Population Stability Index (PSI, log scale)")
-    ax.set_title("Operational Drift Monitoring: Feature & Prediction PSI Across Regimes (Log Scale)", fontweight="bold")
+    ax.set_title("Controlled 3-Regime PSI Audit (Log Scale)", fontweight="bold", fontsize=9.8)
     ax.grid(axis="y", which="both", alpha=0.22)
-    ax.legend(loc="upper left", fontsize=7.8, ncol=2)
+    ax.legend(loc="upper left", fontsize=6.9, ncol=2)
+
+    # Right panel: Rolling Stream W1-W6
+    ax_r = axes[1]
+    xw = np.arange(len(rolling_stream))
+    w_labels = [w["window_id"] for w in rolling_stream]
+    bd_vals = [max(w["bill_diff_psi"], 1e-3) for w in rolling_stream]
+    ten_vals = [max(w["tenure_psi"], 1e-3) for w in rolling_stream]
+    pr_vals = [max(w["pred_psi"], 1e-3) for w in rolling_stream]
+
+    ax_r.plot(xw, bd_vals, marker="o", linewidth=2.0, color="#d97706", label="BillDiff PSI")
+    ax_r.plot(xw, ten_vals, marker="s", linewidth=1.8, color="#2563eb", label="Tenure PSI")
+    ax_r.plot(xw, pr_vals, marker="^", linewidth=1.8, color="#dc2626", label="Pred Score PSI")
+    ax_r.axhline(float(mon_cfg["psi_warning_threshold"]), color="#f59e0b", linestyle="--", linewidth=1.2, label="Warning (0.10)")
+    ax_r.axhline(float(mon_cfg["psi_critical_threshold"]), color="#991b1b", linestyle="-.", linewidth=1.4, label="Critical (0.20)")
+    for idx_w, w in enumerate(rolling_stream):
+        tag = "NOM" if w["overall_status"] == "NOMINAL" else ("WARN" if w["overall_status"] == "WARNING" else "CRIT")
+        top_y = max(bd_vals[idx_w], ten_vals[idx_w], pr_vals[idx_w])
+        ax_r.text(idx_w, top_y * 1.38, tag, ha="center", va="bottom", fontsize=7.0, fontweight="bold", color="#1e293b")
+    ax_r.set_yscale("log")
+    ax_r.set_ylim(1e-3, 120.0)
+    ax_r.set_xticks(xw)
+    ax_r.set_xticklabels(w_labels, fontsize=8.5)
+    ax_r.set_ylabel("Window PSI (log scale)")
+    ax_r.set_title("Simulated Rolling-Window Stream (n=250/window)", fontweight="bold", fontsize=9.8)
+    ax_r.grid(axis="y", which="both", alpha=0.22)
+    ax_r.legend(loc="upper left", fontsize=7.0, ncol=2)
+
     plt.tight_layout()
     plt.savefig(out_plot, dpi=300, bbox_inches="tight")
     plt.close(fig)
+    strip_png_metadata(out_plot)
 
     report = {
         "thresholds": mon_cfg,
         "regimes": regimes,
+        "rolling_stream": rolling_stream,
     }
     out_report.write_text(json.dumps(report, indent=2), encoding="utf-8")
     for reg in regimes:

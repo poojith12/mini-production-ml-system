@@ -6,10 +6,12 @@ inference to prevent feature-transformation drift between training and serving.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
+from PIL import Image
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.pipeline import Pipeline
@@ -188,3 +190,11 @@ def build_training_reference_stats(
         "numeric": numeric_stats,
         "categorical": categorical_stats,
     }
+
+
+def strip_png_metadata(path: str | Path) -> None:
+    """Strip embedded PNG text chunks from generated figures."""
+    p = Path(path)
+    with Image.open(p) as im:
+        clean = Image.fromarray(np.asarray(im))
+    clean.save(p, format="PNG", pnginfo=None)

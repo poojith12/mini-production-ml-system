@@ -21,7 +21,7 @@ from sklearn.metrics import (
 )
 
 from src.data_pipeline import load_config
-from src.features import TARGET_COL, engineer_domain_features
+from src.features import TARGET_COL, engineer_domain_features, strip_png_metadata
 from src.train import compute_retention_savings, get_assumed_save_rate, score_split
 
 
@@ -131,8 +131,10 @@ def run_evaluation(config_path: str | Path = "configs/config.yaml") -> dict[str,
     axes[1].legend(loc="lower right", fontsize=7.5, frameon=True)
 
     plt.tight_layout()
-    plt.savefig(plots_dir / "pr_and_roc_curves.png", dpi=300, bbox_inches="tight")
+    pr_roc_path = plots_dir / "pr_and_roc_curves.png"
+    plt.savefig(pr_roc_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
+    strip_png_metadata(pr_roc_path)
 
     # --- Plot 2: Business Cost & Threshold Optimization Curve ---
     champ_val_probs = candidates[champion_name].predict_proba(X_val)[:, 1]
@@ -175,8 +177,10 @@ def run_evaluation(config_path: str | Path = "configs/config.yaml") -> dict[str,
     ax1.legend(lines1 + lines2, labels1 + labels2, loc="lower left", fontsize=7.8, frameon=True)
     plt.title("Business-Cost Threshold Optimization: Net Retention Savings vs. Decision Cutoff", fontweight="bold")
     plt.tight_layout()
-    plt.savefig(plots_dir / "threshold_cost_curve.png", dpi=300, bbox_inches="tight")
+    cost_path = plots_dir / "threshold_cost_curve.png"
+    plt.savefig(cost_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
+    strip_png_metadata(cost_path)
 
     # --- Plot 3: Confusion Matrix & Calibration Curve ---
     fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.2), dpi=300)
@@ -201,8 +205,10 @@ def run_evaluation(config_path: str | Path = "configs/config.yaml") -> dict[str,
     axes[1].legend(loc="upper left", fontsize=8)
 
     plt.tight_layout()
-    plt.savefig(plots_dir / "confusion_and_calibration.png", dpi=300, bbox_inches="tight")
+    cm_path = plots_dir / "confusion_and_calibration.png"
+    plt.savefig(cm_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
+    strip_png_metadata(cm_path)
 
     # --- Plot 4: Top Feature Importances ---
     fig, ax = plt.subplots(figsize=(8.8, 4.2), dpi=300)
@@ -212,8 +218,10 @@ def run_evaluation(config_path: str | Path = "configs/config.yaml") -> dict[str,
     ax.set_xlabel("Split Importance")
     ax.grid(axis="x", alpha=0.25)
     plt.tight_layout()
-    plt.savefig(plots_dir / "feature_importance.png", dpi=300, bbox_inches="tight")
+    feat_path = plots_dir / "feature_importance.png"
+    plt.savefig(feat_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
+    strip_png_metadata(feat_path)
 
     report = {
         "champion_name": champion_name,
