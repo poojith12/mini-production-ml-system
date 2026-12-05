@@ -14,7 +14,7 @@
       "scale_pos_weight": 2.7691
     }
   },
-  "joblib_size_kb": 208.67,
+  "joblib_size_kb": 208.66,
   "onnx_size_kb": 106.11,
   "onnx_validation_parity": {
     "max_abs_diff": 0.10681837275658435,

@@ -8,7 +8,7 @@ from sklearn.base import BaseEstimator, ClassifierMixin
 
 
 class HeuristicChurnRule(BaseEstimator, ClassifierMixin):
-    """Interpretable domain-heuristic churn risk model calibrated on Training data.
+    """Interpretable domain-heuristic churn risk estimator fitted on Training data.
 
     Serves dual purpose:
     1. Phase 2 interpretable ground-truth baseline.
