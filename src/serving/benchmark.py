@@ -22,7 +22,7 @@ from src.data_pipeline import load_config
 from src.features import RAW_FEATURE_COLS, strip_png_metadata
 from src.serving.predictor import ChurnPredictorService
 
-_CLIENT_WORKER_SCRIPT = """
+_CLIENT_LOAD_SCRIPT = """
 import json
 import sys
 import time
@@ -32,20 +32,20 @@ bases = sys.argv[1].split(",")
 backend = sys.argv[2]
 n_reqs = int(sys.argv[3])
 start_at = float(sys.argv[4])
-worker_id = int(sys.argv[5])
+client_id = int(sys.argv[5])
 
 with open(sys.argv[6], "r", encoding="utf-8") as _f:
     recs = json.load(_f)
-client = httpx.Client(base_url=bases[worker_id % len(bases)], timeout=15.0)
+client = httpx.Client(base_url=bases[client_id % len(bases)], timeout=15.0)
 try:
-    client.post("/predict", json={"subscriber": recs[worker_id % len(recs)], "backend": backend}).raise_for_status()
+    client.post("/predict", json={"subscriber": recs[client_id % len(recs)], "backend": backend}).raise_for_status()
     while time.time() < start_at:
         time.sleep(0.002)
     t_start = time.perf_counter()
     lats = []
     for i in range(n_reqs):
         t0 = time.perf_counter()
-        client.post("/predict", json={"subscriber": recs[(worker_id * 13 + i) % len(recs)], "backend": backend}).raise_for_status()
+        client.post("/predict", json={"subscriber": recs[(client_id * 13 + i) % len(recs)], "backend": backend}).raise_for_status()
         lats.append((time.perf_counter() - t0) * 1000.0)
     elapsed = time.perf_counter() - t_start
 finally:
@@ -106,16 +106,16 @@ def make_payload_records(df: pd.DataFrame, limit: int = 100) -> list[dict[str, A
     return records
 
 
-def _benchmark_worker_scaling(
-    n_workers: int,
+def _benchmark_instance_scaling(
+    n_instances: int,
     payload_pool: list[dict[str, Any]],
     n_clients: int = 8,
     reqs_per_client: int = 63,
 ) -> dict[str, dict[str, float]]:
-    """Measure 8-client concurrent HTTP performance across 1, 2, or 4 Uvicorn worker processes."""
+    """Measure 8-client concurrent HTTP performance across 1, 2, or 4 independent single-worker Uvicorn server instances (client-side modulo distribution across ports)."""
     procs: list[subprocess.Popen[bytes]] = []
     bases: list[str] = []
-    for _ in range(n_workers):
+    for _ in range(n_instances):
         port = find_free_port()
         bases.append(f"http://127.0.0.1:{port}")
         procs.append(
@@ -151,7 +151,7 @@ def _benchmark_worker_scaling(
                         pass
                     time.sleep(0.15)
                 else:
-                    raise RuntimeError(f"Worker at {base_url} failed to become healthy")
+                    raise RuntimeError(f"Server instance at {base_url} failed to become healthy")
                 for i in range(10):
                     b_name = "joblib" if i % 2 == 0 else "onnx"
                     c0.post("/predict", json={"subscriber": payload_pool[i % len(payload_pool)], "backend": b_name}).raise_for_status()
@@ -163,18 +163,18 @@ def _benchmark_worker_scaling(
                 start_at = time.time() + 1.0
                 children = [
                     subprocess.Popen(
-                        [sys.executable, "-c", _CLIENT_WORKER_SCRIPT, ",".join(bases), backend, str(reqs_per_client), str(start_at), str(wid), tf.name],
+                        [sys.executable, "-c", _CLIENT_LOAD_SCRIPT, ",".join(bases), backend, str(reqs_per_client), str(start_at), str(cid), tf.name],
                         stdout=subprocess.PIPE,
                         stderr=subprocess.PIPE,
                     )
-                    for wid in range(n_clients)
+                    for cid in range(n_clients)
                 ]
                 all_lats: list[float] = []
                 max_elapsed = 0.0
                 for ch in children:
                     stdout_b, stderr_b = ch.communicate(timeout=30)
                     if ch.returncode != 0:
-                        raise RuntimeError(f"Client worker failed ({backend}): {stderr_b.decode('utf-8', 'ignore')}")
+                        raise RuntimeError(f"Client process failed ({backend}): {stderr_b.decode('utf-8', 'ignore')}")
                     parsed = json.loads(stdout_b.decode("utf-8"))
                     all_lats.extend(parsed["lats"])
                     max_elapsed = max(max_elapsed, float(parsed["elapsed"]))
@@ -298,13 +298,13 @@ def run_benchmark(config_path: str | Path = "configs/config.yaml") -> dict[str, 
             proc.kill()
             proc.wait(timeout=5)
 
-    # 3. Multi-Worker Concurrency Scaling (8 independent client processes across 1, 2, 4 workers)
-    worker_scaling = {
-        "1_worker": _benchmark_worker_scaling(1, payload_pool),
-        "2_workers": _benchmark_worker_scaling(2, payload_pool),
-        "4_workers": _benchmark_worker_scaling(4, payload_pool),
+    # 3. Horizontal Instance Concurrency Scaling (8 independent client processes across 1, 2, 4 single-worker Uvicorn instances)
+    instance_scaling = {
+        "1_instance": _benchmark_instance_scaling(1, payload_pool),
+        "2_instances": _benchmark_instance_scaling(2, payload_pool),
+        "4_instances": _benchmark_instance_scaling(4, payload_pool),
     }
-    conc_results = worker_scaling["1_worker"]
+    conc_results = instance_scaling["1_instance"]
 
     # 4. Direct In-Process Engine Ablation (1-row pure compute) & Vectorized Batch Throughput
     svc = ChurnPredictorService(
@@ -345,24 +345,24 @@ def run_benchmark(config_path: str | Path = "configs/config.yaml") -> dict[str, 
                 }
             )
 
-    # --- Plot: Multi-Worker p95 Scaling & Batch Throughput ---
+    # --- Plot: Multi-Instance p95 Scaling & Batch Throughput ---
     plt.rcParams.update({"font.size": 9, "axes.edgecolor": "#334155", "axes.linewidth": 0.8})
     fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.4), dpi=300)
 
-    stage_labels = ["Seq\n(1c / 1w)", "8c /\n1 Worker", "8c /\n2 Workers", "8c /\n4 Workers"]
+    stage_labels = ["Seq\n(1c / 1 inst)", "8c /\n1 Instance", "8c /\n2 Instances", "8c /\n4 Instances"]
     x = np.arange(len(stage_labels))
     w = 0.34
     jb_p95 = [
         seq_results["joblib"]["p95_ms"],
-        worker_scaling["1_worker"]["joblib"]["p95_ms"],
-        worker_scaling["2_workers"]["joblib"]["p95_ms"],
-        worker_scaling["4_workers"]["joblib"]["p95_ms"],
+        instance_scaling["1_instance"]["joblib"]["p95_ms"],
+        instance_scaling["2_instances"]["joblib"]["p95_ms"],
+        instance_scaling["4_instances"]["joblib"]["p95_ms"],
     ]
     ox_p95 = [
         seq_results["onnx"]["p95_ms"],
-        worker_scaling["1_worker"]["onnx"]["p95_ms"],
-        worker_scaling["2_workers"]["onnx"]["p95_ms"],
-        worker_scaling["4_workers"]["onnx"]["p95_ms"],
+        instance_scaling["1_instance"]["onnx"]["p95_ms"],
+        instance_scaling["2_instances"]["onnx"]["p95_ms"],
+        instance_scaling["4_instances"]["onnx"]["p95_ms"],
     ]
     max_lat = max(jb_p95 + ox_p95)
     l_bars1 = axes[0].bar(x - w / 2, jb_p95, width=w, color="#1d4ed8", label="Joblib Pipeline (p95)", alpha=0.9)
@@ -375,7 +375,7 @@ def run_benchmark(config_path: str | Path = "configs/config.yaml") -> dict[str, 
     axes[0].set_xticks(x)
     axes[0].set_xticklabels(stage_labels)
     axes[0].set_ylabel("HTTP /predict p95 Latency (ms)")
-    axes[0].set_title("Online p95 Latency Across Concurrency & Worker Count", fontweight="bold")
+    axes[0].set_title("Online p95 Latency Across Concurrency & Instance Count", fontweight="bold")
     axes[0].grid(axis="y", alpha=0.25)
     axes[0].legend(loc="upper right", fontsize=7.6)
 
@@ -407,7 +407,7 @@ def run_benchmark(config_path: str | Path = "configs/config.yaml") -> dict[str, 
     results = {
         "sequential_http_500": seq_results,
         "concurrent_8_http_500": conc_results,
-        "worker_scaling_8_clients": worker_scaling,
+        "instance_scaling_8_clients": instance_scaling,
         "direct_inprocess_p50_ms": direct_single,
         "batch_throughput": batch_throughput,
         "edge_cases": edge_case_results,
@@ -417,9 +417,9 @@ def run_benchmark(config_path: str | Path = "configs/config.yaml") -> dict[str, 
 
     print(
         f"Benchmark complete | Seq ONNX p95={seq_results['onnx']['p95_ms']}ms | "
-        f"Conc(8c) ONNX p95: 1w={worker_scaling['1_worker']['onnx']['p95_ms']}ms, "
-        f"2w={worker_scaling['2_workers']['onnx']['p95_ms']}ms, "
-        f"4w={worker_scaling['4_workers']['onnx']['p95_ms']}ms | "
+        f"Conc(8c) ONNX p95: 1i={instance_scaling['1_instance']['onnx']['p95_ms']}ms, "
+        f"2i={instance_scaling['2_instances']['onnx']['p95_ms']}ms, "
+        f"4i={instance_scaling['4_instances']['onnx']['p95_ms']}ms | "
         f"Batch 50k ONNX={ox_rps[-1]:,.0f} rec/s | "
         f"Edge cases passed={sum(e['passed'] for e in edge_case_results)}/{len(edge_case_results)}"
     )

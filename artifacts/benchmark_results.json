@@ -2,162 +2,162 @@
   "sequential_http_500": {
     "joblib": {
       "n_requests": 500,
-      "mean_ms": 8.828,
-      "std_ms": 1.286,
-      "p50_ms": 8.771,
-      "p90_ms": 9.059,
-      "p95_ms": 9.143,
-      "p99_ms": 9.342,
-      "max_ms": 37.127,
-      "throughput_rps": 113.27
+      "mean_ms": 8.855,
+      "std_ms": 1.314,
+      "p50_ms": 8.804,
+      "p90_ms": 9.105,
+      "p95_ms": 9.158,
+      "p99_ms": 9.378,
+      "max_ms": 37.731,
+      "throughput_rps": 112.92
     },
     "onnx": {
       "n_requests": 500,
-      "mean_ms": 5.653,
-      "std_ms": 0.888,
-      "p50_ms": 5.426,
-      "p90_ms": 6.454,
-      "p95_ms": 6.649,
-      "p99_ms": 7.946,
-      "max_ms": 19.28,
-      "throughput_rps": 176.87
+      "mean_ms": 5.452,
+      "std_ms": 0.523,
+      "p50_ms": 5.301,
+      "p90_ms": 5.716,
+      "p95_ms": 5.856,
+      "p99_ms": 8.075,
+      "max_ms": 10.568,
+      "throughput_rps": 183.41
     }
   },
   "concurrent_8_http_500": {
     "joblib": {
       "n_requests": 504,
-      "mean_ms": 67.245,
-      "std_ms": 15.904,
-      "p50_ms": 66.236,
-      "p90_ms": 91.485,
-      "p95_ms": 98.293,
-      "p99_ms": 116.585,
-      "max_ms": 120.271,
-      "throughput_rps": 116.99
+      "mean_ms": 68.416,
+      "std_ms": 16.099,
+      "p50_ms": 66.715,
+      "p90_ms": 91.55,
+      "p95_ms": 100.434,
+      "p99_ms": 106.744,
+      "max_ms": 120.087,
+      "throughput_rps": 115.71
     },
     "onnx": {
       "n_requests": 504,
-      "mean_ms": 41.181,
-      "std_ms": 10.625,
-      "p50_ms": 40.008,
-      "p90_ms": 53.457,
-      "p95_ms": 59.872,
-      "p99_ms": 87.517,
-      "max_ms": 98.014,
-      "throughput_rps": 192.43
+      "mean_ms": 45.24,
+      "std_ms": 15.463,
+      "p50_ms": 41.269,
+      "p90_ms": 63.666,
+      "p95_ms": 76.582,
+      "p99_ms": 124.581,
+      "max_ms": 136.896,
+      "throughput_rps": 174.76
     }
   },
-  "worker_scaling_8_clients": {
-    "1_worker": {
+  "instance_scaling_8_clients": {
+    "1_instance": {
       "joblib": {
         "n_requests": 504,
-        "mean_ms": 67.245,
-        "std_ms": 15.904,
-        "p50_ms": 66.236,
-        "p90_ms": 91.485,
-        "p95_ms": 98.293,
-        "p99_ms": 116.585,
-        "max_ms": 120.271,
-        "throughput_rps": 116.99
+        "mean_ms": 68.416,
+        "std_ms": 16.099,
+        "p50_ms": 66.715,
+        "p90_ms": 91.55,
+        "p95_ms": 100.434,
+        "p99_ms": 106.744,
+        "max_ms": 120.087,
+        "throughput_rps": 115.71
       },
       "onnx": {
         "n_requests": 504,
-        "mean_ms": 41.181,
-        "std_ms": 10.625,
-        "p50_ms": 40.008,
-        "p90_ms": 53.457,
-        "p95_ms": 59.872,
-        "p99_ms": 87.517,
-        "max_ms": 98.014,
-        "throughput_rps": 192.43
+        "mean_ms": 45.24,
+        "std_ms": 15.463,
+        "p50_ms": 41.269,
+        "p90_ms": 63.666,
+        "p95_ms": 76.582,
+        "p99_ms": 124.581,
+        "max_ms": 136.896,
+        "throughput_rps": 174.76
       }
     },
-    "2_workers": {
+    "2_instances": {
       "joblib": {
         "n_requests": 504,
-        "mean_ms": 37.435,
-        "std_ms": 6.858,
-        "p50_ms": 36.385,
-        "p90_ms": 37.289,
-        "p95_ms": 45.203,
-        "p99_ms": 70.257,
-        "max_ms": 71.353,
-        "throughput_rps": 211.53
+        "mean_ms": 36.255,
+        "std_ms": 4.996,
+        "p50_ms": 35.833,
+        "p90_ms": 37.055,
+        "p95_ms": 44.55,
+        "p99_ms": 65.276,
+        "max_ms": 65.639,
+        "throughput_rps": 219.03
       },
       "onnx": {
         "n_requests": 504,
-        "mean_ms": 23.082,
-        "std_ms": 4.098,
-        "p50_ms": 22.296,
-        "p90_ms": 24.869,
-        "p95_ms": 27.733,
-        "p99_ms": 39.544,
-        "max_ms": 57.87,
-        "throughput_rps": 341.36
+        "mean_ms": 22.417,
+        "std_ms": 5.548,
+        "p50_ms": 21.585,
+        "p90_ms": 26.409,
+        "p95_ms": 28.911,
+        "p99_ms": 52.17,
+        "max_ms": 58.771,
+        "throughput_rps": 352.13
       }
     },
-    "4_workers": {
+    "4_instances": {
       "joblib": {
         "n_requests": 504,
-        "mean_ms": 22.285,
-        "std_ms": 5.82,
-        "p50_ms": 21.095,
-        "p90_ms": 22.969,
-        "p95_ms": 24.265,
-        "p99_ms": 63.561,
-        "max_ms": 65.123,
-        "throughput_rps": 355.58
+        "mean_ms": 21.39,
+        "std_ms": 5.085,
+        "p50_ms": 20.512,
+        "p90_ms": 21.614,
+        "p95_ms": 24.471,
+        "p99_ms": 48.632,
+        "max_ms": 61.317,
+        "throughput_rps": 367.54
       },
       "onnx": {
         "n_requests": 504,
-        "mean_ms": 13.862,
-        "std_ms": 3.494,
-        "p50_ms": 13.183,
-        "p90_ms": 14.276,
-        "p95_ms": 17.024,
-        "p99_ms": 32.319,
-        "max_ms": 48.901,
-        "throughput_rps": 557.0
+        "mean_ms": 14.483,
+        "std_ms": 6.207,
+        "p50_ms": 13.053,
+        "p90_ms": 14.413,
+        "p95_ms": 21.145,
+        "p99_ms": 49.418,
+        "max_ms": 58.875,
+        "throughput_rps": 538.87
       }
     }
   },
   "direct_inprocess_p50_ms": {
-    "joblib": 7.305,
-    "onnx": 4.108
+    "joblib": 7.31,
+    "onnx": 4.11
   },
   "batch_throughput": {
     "joblib": [
       {
         "rows": 1000,
-        "elapsed_ms": 57.97,
-        "records_per_sec": 17249.6
+        "elapsed_ms": 57.08,
+        "records_per_sec": 17519.5
       },
       {
         "rows": 10000,
-        "elapsed_ms": 512.84,
-        "records_per_sec": 19499.1
+        "elapsed_ms": 509.73,
+        "records_per_sec": 19618.3
       },
       {
         "rows": 50000,
-        "elapsed_ms": 2541.26,
-        "records_per_sec": 19675.3
+        "elapsed_ms": 2608.23,
+        "records_per_sec": 19170.1
       }
     ],
     "onnx": [
       {
         "rows": 1000,
-        "elapsed_ms": 53.87,
-        "records_per_sec": 18562.3
+        "elapsed_ms": 54.31,
+        "records_per_sec": 18414.2
       },
       {
         "rows": 10000,
-        "elapsed_ms": 542.31,
-        "records_per_sec": 18439.7
+        "elapsed_ms": 512.8,
+        "records_per_sec": 19500.6
       },
       {
         "rows": 50000,
-        "elapsed_ms": 2517.11,
-        "records_per_sec": 19864.1
+        "elapsed_ms": 2524.51,
+        "records_per_sec": 19805.8
       }
     ]
   },
